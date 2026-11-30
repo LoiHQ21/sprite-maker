@@ -68,6 +68,15 @@ The upstream roadmap (`docs/en/gap-closure-roadmap.md`, features G01–G29) is m
 
 ---
 
+## Rig system
+
+Two engines, chosen per master image (`src-tauri/src/rig/parts_render.rs`, `render_rig_against_master`):
+
+- **Single-image ("classic") rig.** Points and capsule bones are guessed from one finished picture. `ik.rs` assigns every opaque pixel to its nearest capsule; `mesh.rs` builds an adaptive grid with smooth four-bone weights and warps the image. Hidden areas don't exist, so limbs smear and stretch, and overlapping capsules pull the wrong pixels. `ai_suggest_rig_points` asks the AI for a whole new skeleton every call (`rig_suggestion_prompt`).
+- **Parts rig.** When the master was assembled from a parts sheet (`.sprite-studio/parts/<slug>/`, see `parts.rs`), the skeleton is exact and fixed; `parts_render.rs` moves whole part images with RotSprite-style sampling. `ai_suggest_rig_points` then asks only for poses (`rig_frames_prompt`).
+- Parts sheets are only requested in the two-pass flow: no slash command, no selected sprite, Rig/Polish/Redraw mode, motion and new-character words in the prompt (`needsNativeRigMasterPhase` in `src/lib/rig-animation-orchestrator.ts`), and a humanoid subject (`parts_master_canvas` in `src-tauri/src/sprite_harness/prompt.rs`).
+- Validation (`validate.rs`) rejects static motion, rigid bodies during locomotion, duplicate frames, and loops that don't close.
+
 ## Known bugs and technical debt
 
 ### Bugs

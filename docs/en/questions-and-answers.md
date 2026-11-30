@@ -136,6 +136,57 @@ Checked in `src-tauri/src/rig/fit.rs` (body-type detection), `src/lib/types.ts` 
 
 ---
 
+## The rig
+
+### How does the rig work?
+
+A rig is a set of named **points** (joints such as neck, hip, knees; contact points such as feet) and **bones** between them. Each bone is a capsule, a rounded bar with a radius. Each animation frame says how much each bone rotates or moves, and the app renders the frames on your computer without the AI drawing anything.
+
+There are two engines, and which one you get depends on where the character came from:
+
+| | Single-image rig | Parts rig |
+| --- | --- | --- |
+| Used when | The character is one finished picture (anything made with `/sprite`, `/character`, or imported) | The character was drawn as a **parts sheet**: head, torso, and each arm and leg segment as separate images |
+| Skeleton | Guessed from the picture, by a template (**Auto place**) or by the AI (**Ask AI**). A new one each time the AI is asked. | Exact, built from where the parts were placed. Never changes. |
+| How frames are made | The picture is **warped** like a rubber sheet: each pixel follows a weighted mix of nearby bones | Each part is **moved whole** and rotated with a pixel-art-friendly method that keeps outlines clean |
+| What goes wrong | Limbs stretch and smear; parts hidden behind a limb don't exist, so moving the limb can't reveal them; overlapping limbs pull each other | Little. Limbs can cross without tearing because the far leg is its own image. |
+| What the AI does on `/animate` | Places all the points, bones, and poses again from scratch | Plans the poses only |
+
+Two more rules apply to both: planted contacts (feet) are held in place with two-bone IK so they don't slide, and the app rejects a walk where the limbs move but the body stays rigid.
+
+Checked in `src-tauri/src/rig/mesh.rs` (warping), `src-tauri/src/rig/ik.rs` (pixel ownership and IK), `src-tauri/src/rig/parts.rs` and `parts_render.rs` (parts rigs), `src-tauri/src/rig/commands.rs` (`ai_suggest_rig_points` uses the parts skeleton when the master came from a parts sheet), and `src-tauri/src/sprite_harness/prompt.rs` (`rig_suggestion_prompt`, `rig_frames_prompt`).
+
+### Why did my walk come out unusable?
+
+From the ranger test on 30 November 2026 (an 8-frame walk and two rig screenshots):
+
+- **The ranger faces the viewer (three-quarter front view).** A front-facing walk needs legs moving toward and away from the camera. The rig can only rotate parts flat in the picture, so the legs swung out sideways like kicks.
+- **It used the single-image engine,** so the legs and cloak stretched instead of moving as solid pieces.
+- **The AI skeleton was cluttered:** about 27 points, some names twice (two "neck", two "knee_l"), and large overlapping capsules. Overlapping capsules mean pixels from the hood, mantle, and arms got pulled by the wrong bones.
+- **Ask AI in the Rig tab builds a whole new skeleton every time,** replacing any points you placed yourself.
+
+### What's the best way to use the rig?
+
+**For a humanoid that needs to walk, run, or attack: use a parts sheet.**
+
+1. Start a new chat, or clear the **Source** chip above the text box (its ×), so no sprite is selected.
+2. Make sure **Chat settings → Animation** is Rig.
+3. Describe a new character and its motion in plain words, without a slash command, for example: `create a forest ranger, side view, that walks`.
+4. The AI draws the parts sheet, the app assembles the character and an exact skeleton, and then renders the walk. Later `/animate run`, `/animate attack` and so on reuse that skeleton; the AI only plans poses.
+
+Parts sheets are drawn **side view, facing right**.
+
+**For a single image you already have:**
+
+- It must be **side view**, with legs visibly apart and arms not covering the chest. A front-facing sprite won't walk convincingly with this engine; regenerate it in side view.
+- Prefer **Auto place** over **Ask AI** for the skeleton. Auto place gives a clean 14-point skeleton you drag onto the joints. Shrink any capsule that spills onto another limb (Bones tab, radius).
+- Then animate with small, readable motions: idle breathing, a bob, a weapon swing, a head turn in profile, wings flapping, a tail swaying.
+- Don't use Ask AI after placing points by hand; it replaces them.
+
+**Where the single-image rig works well:** slimes and blobs (amorphous), objects (chests, doors, plants swaying), wings, tails, and idle loops, anything where parts move a little and don't need to reveal hidden areas.
+
+Possible improvements are tracked in [usability notes](usability-notes.md): Ask AI for poses only on an existing skeleton, a simpler AI skeleton, a warning for front-facing sprites, and a visible way to request a parts sheet.
+
 ## App behaviour
 
 ### What happens when I click Animate in chat, and why did it stop with errors?
