@@ -13,6 +13,31 @@ Related pages:
 
 ---
 
+## How generation works
+
+### At its core, how is a sprite generated?
+
+Sprite Studio doesn't draw anything itself, except rig frames and the built-in VFX. It writes very detailed instructions and hands the job to your AI tool, which works inside your project folder like a programmer with an image generator.
+
+1. **The app reads your message and picks a kind of asset.** Keyword matching sorts it into character, creature, effect, prop, terrain object, or tileset. It sets the canvas size, frame count, and speed from the chat settings, or from your message if you typed a size.
+2. **The app writes a long instruction prompt.** It combines the routing result, the instructions for that kind of asset, the art style, your enabled skills, the quality checklist, references, and the "handoff contract" (exact file names and where to save).
+3. **The app starts your AI tool in the project folder** (for Codex, `codex exec`), with the prompt and any reference images. If you chose Grok or Gemini as the image model, the app first asks that API for the picture and attaches it.
+4. **The AI tool does the work,** and it differs by kind:
+   - **Characters, creatures, effects:** it calls its image generator (Codex ImageGen, Cursor Image, or Antigravity Image) to paint one large picture on a plain background, often magenta. Then it **writes its own Python on the spot** to remove the background, shrink the picture to the pixel canvas (nearest-neighbour, so pixels stay hard), and tidy the colours. It saves the PNG in `assets/<kind>/`.
+   - **Static props and terrain objects** (potions, chests, trees, rocks): **no image generator.** The AI writes a list of pixels, rectangles, lines, and ellipses, and the bundled `sprite_tool.py` draws them: pixel art by code.
+   - **Parts sheets:** the image generator paints the separate body parts, the AI cuts them out, and the app assembles the character.
+5. **The AI writes a manifest** (`.sprite-studio/last-generation.json`) listing the files. The app then checks that the manifest is fresh and the files are valid, registers them in the library, shows the result card, and runs its quality analysis.
+
+Animations don't come from the image generator: the rig moves the finished master (see [The rig](#the-rig)). The AI draws frames only in AI polish or Full redraw mode.
+
+What this means in practice:
+
+- **The pixel-art look comes from shrinking an AI painting.** Quality depends on the image model and on cleanup code the AI improvises each time, so it varies from run to run. That improvising is also a big part of why a sprite takes minutes.
+- **Props are drawn by code, not painted,** so they look simpler than characters.
+- **Each step uses your AI plan's credits:** the agent's reasoning, the image generation, and every retry.
+
+Checked in `src-tauri/src/providers/run.rs` (the request), `src-tauri/src/providers/execute.rs` (external image APIs), `src-tauri/src/sprite_harness/routing.rs` (`infer_brief`), `src-tauri/src/sprite_harness/prompt.rs` (`studio_prompt`), `src-tauri/resources/skills/sprite-director/SKILL.md` (routes, including the deterministic renderer for static props), and a debug log from 30 November 2026 (ImageGen, magenta background removal, nearest-neighbour resizing in improvised Python).
+
 ## Commands
 
 ### What is the difference between `/sprite` and `/character`?
@@ -212,6 +237,8 @@ Steps for a strip:
 4. Save the animation, then clean it up. With an anchor set (Sprites → the character → **Set as character anchor**), **Normalize to anchor** lines every frame up to the same size and ground line. **Align** nudges single frames, and **Quality** flags drift.
 
 Why a strip and not separate images: generated together, the poses keep the same size and style better than images generated one at a time. That's also what the user guide recommends ("strip-first for locomotion").
+
+**Untested, and it may be refused:** the app's own instructions to the AI say "Pose sheets remain forbidden" and that animation poses must never come from independently invented AI frames. The AI may therefore decline the strip, or draw a single pose. If it does, the strip has to come from somewhere else (another image tool, or drawn by hand) before **Import strip** can use it.
 
 Checked in `src/lib/components/AnimationEditor.svelte` (`importStrip`), `src-tauri/src/pipeline/strip.rs`, `src/lib/chat-generation-finalize.ts` (`buildFullRedrawPrompt`), and `src-tauri/src/sprite_harness/prompt.rs` (an explicit size in the prompt overrides the chat's size; `/sprite` forces a single image).
 

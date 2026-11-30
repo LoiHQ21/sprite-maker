@@ -8,6 +8,7 @@ Related: [Q&A](questions-and-answers.md) answers questions about how the app beh
 
 | Problem | Where | Idea for a fix |
 | --- | --- | --- |
+| **The app contradicts itself about AI strips.** The user guide and the Import strip tool say "strip-first", but the instructions sent to the AI say "Pose sheets remain forbidden", so the AI may refuse to draw one. | Chat, user guide, `src-tauri/src/sprite_harness/prompt.rs` | Decide whether AI-drawn strips are allowed. If yes, add a `/strip` command whose instructions permit them. |
 | **The parts-sheet path depends on hidden word lists.** It needs a "make" word, a motion word, and a word from a fixed humanoid list; "ranger", for example, isn't on it, so "create a forest ranger that walks" silently uses the weaker single-image rig. | Chat | An explicit option or command for parts characters instead of keyword matching (`humanoid_subject` in `src-tauri/src/sprite_harness/prompt.rs`). |
 | The **Import sprite strip** dialog is labelled "CONTRACT RETRY". | Animations → Align → Production → Import strip | Give it its own title. |
 | The **Animate** starter in an empty chat fills in `/animate …`, which fails because no sprite exists yet. | Empty chat | Make the starter create a character first, or open the Animate wizard. |

@@ -109,6 +109,22 @@ The upstream roadmap (`docs/en/gap-closure-roadmap.md`, features G01–G29) is m
 
 ---
 
+## Generation pipeline
+
+How a still sprite is made (details in the [Q&A](questions-and-answers.md#at-its-core-how-is-a-sprite-generated)):
+
+1. `infer_brief` (`src-tauri/src/sprite_harness/routing.rs`) routes by keywords to character, creature, effect, prop, terrain, or tileset; size, frames, and FPS come from the chat profile or the prompt.
+2. `studio_prompt` (`src-tauri/src/sprite_harness/prompt.rs`) builds the instruction prompt from the harness for that kind, style presets, quality gates, skills, references, and the handoff contract.
+3. `start_provider_request` (`src-tauri/src/providers/run.rs`) launches the user's AI command-line tool in the workspace. A configured external image API (Grok, Gemini, OpenAI-compatible) is called first by the app (`execute.rs`, `external_source.rs`) and its image attached.
+4. The agent generates the master with its native image tool, then **improvises Python** to remove the background, downscale with nearest-neighbour, and clean the palette, and writes `.sprite-studio/last-generation.json`. Static props and terrain objects skip the image tool and are drawn from a JSON shape spec by `src-tauri/resources/sprite_tool.py`.
+5. The frontend finalizes: manifest freshness check, asset registration, versions, quality analysis.
+
+Findings:
+
+- **Cleanup is improvised per run.** Background removal, downscaling, and palette cleanup are written fresh by the agent each time, so results vary, runs are slow, and they cost tokens. A bundled, tested cleanup script (or Rust command) the agent just calls would make this faster and consistent. Probably the single best quality and speed improvement for still sprites.
+- **Static props are drawn by code** (`sprite_tool.py` primitives), so they look cruder than painted characters. Consider letting props use the image generator too.
+- **The instructions forbid pose sheets** ("Pose sheets remain forbidden"), which contradicts the strip-first advice in the user guide and the Import strip tooling.
+
 ## Rig system
 
 Two engines, chosen per master image (`src-tauri/src/rig/parts_render.rs`, `render_rig_against_master`):
