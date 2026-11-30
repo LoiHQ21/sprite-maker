@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Clapperboard, Download, LoaderCircle, Pause, Pencil, Play, Image as ImageIcon } from "lucide-svelte";
+  import { Clapperboard, Download, LoaderCircle, Pause, Pencil, Play, Image as ImageIcon, Eye } from "lucide-svelte";
   import { assetUrl } from "$lib/api";
   import type { Animation, Asset, SpriteGenerationMetadata } from "$lib/types";
 
@@ -51,7 +51,7 @@
       </div>
       <div class="actions">
         {#if frames.length > 1}<button class="playback" class:active={playing} onclick={() => playing=!playing} aria-pressed={playing} title={playing?"Pause preview":"Play preview"}>{#if playing}<Pause size={13}/>{:else}<Play size={13} fill="currentColor"/>{/if}<span>{playing?"Pause":"Play"}</span></button>{/if}
-        <button onclick={edit}><Pencil size={13}/><span>Edit {animation ? "animation" : "sprite"}</span></button>
+        <button onclick={edit}>{#if animation}<Pencil size={13}/><span>Edit animation</span>{:else}<Eye size={13}/><span>Open sprite</span>{/if}</button>
         <button class="primary" onclick={exportSprite} disabled={exporting}>{#if exporting}<LoaderCircle class="spin" size={13}/>{:else}<Download size={13}/>{/if}<span>{exporting?"Exporting…":"Export"}</span></button>
       </div>
     </div>

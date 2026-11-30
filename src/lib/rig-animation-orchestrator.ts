@@ -2,6 +2,7 @@ import { api } from "$lib/api";
 import { assetsFromManifestPaths } from "$lib/generation-reconcile";
 import { findAssetByManifestPath } from "$lib/manifest-path";
 import { cloneSuggestionDraft } from "$lib/rig-draft";
+import { errorMessage, studioErrorCode } from "$lib/types";
 import type {
   AnimationPolishMode,
   Asset,
@@ -77,6 +78,32 @@ function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) throw new DOMException("Orchestration cancelled", "AbortError");
 }
 
+/**
+ * Reasoning level for the joint-placement request. It is a short structured
+ * answer, and the chat's level (often "xhigh" for Codex) can run past the
+ * provider's five-minute limit, so cap the slowest levels at medium.
+ */
+export function rigSuggestionReasoning(chatEffort?: string): string | undefined {
+  return chatEffort && ["high", "xhigh", "max"].includes(chatEffort.toLowerCase()) ? "medium" : chatEffort;
+}
+
+/** True when a render failure means the poses moved too little, which a simpler, bigger motion usually fixes. */
+export function isRetryableRigMotionError(error: unknown): boolean {
+  const text = `${studioErrorCode(error) ?? ""} ${errorMessage(error)}`;
+  return /imperceptible|static|duplicate|missing_body|root_loop/i.test(text);
+}
+
+/**
+ * What to show as the user's message for a rig animation. The Animate dialog
+ * builds a long instruction prompt; the chat shows the short request instead.
+ */
+export function rigChatDisplayPrompt(prompt: string, motion?: string): string {
+  if (/^\/animate\s+Use\s+\S+\s+as the exact source master/i.test(prompt.trim())) {
+    return `/animate ${(motion || extractAnimateMotion(prompt)).trim()}`;
+  }
+  return prompt;
+}
+
 /** True when animate should run the native rig renderer before any agent polish pass. */
 export function shouldRunNativeRigFirst(
   command: string | undefined,
@@ -113,7 +140,7 @@ export async function orchestrateRigOnlyAnimation(
       morphology: fitReport?.detections[0]?.morphology,
       providerId: input.providerId,
       model: input.model,
-      reasoningEffort: input.reasoningEffort,
+      reasoningEffort: rigSuggestionReasoning(input.reasoningEffort),
     });
   };
 
@@ -142,8 +169,8 @@ export async function orchestrateRigOnlyAnimation(
     const { saved, render } = await renderAttempt(rigInput);
     return { render, rig: saved, fitReport, warning: warning ?? fitWarning };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!/imperceptible|static|duplicate|missing_body|root_loop/i.test(message)) throw error;
+    // Backend errors arrive as { code, message } objects, not Error instances.
+    if (!isRetryableRigMotionError(error)) throw error;
     emit("First rig pass was too static — retrying with simplified motion");
     const simplifiedMotion = `${input.motion}. Use fewer frames, larger joint rotations (at least 12 degrees), visible torso compression, and a clear looping gait.`;
     suggestion = await suggest(simplifiedMotion);
@@ -305,7 +332,8 @@ export function resolvePolishMode(
 /** Extract motion text from `/animate` prompts. */
 export function extractAnimateMotion(prompt: string): string {
   const stripped = prompt.replace(/^\/animate\s*/i, "").trim();
-  const motionMatch = stripped.match(/Motion:\s*([^.]+(?:\.[^A-Z][^.]*)*)/i);
+  // Stop at a sentence end; a dot followed directly by more text (a decimal such as 1.5) stays in the motion.
+  const motionMatch = stripped.match(/Motion:\s*([^.]+(?:\.(?=\S)[^.]*)*)/i);
   if (motionMatch?.[1]) return motionMatch[1].trim();
   const useMaster = stripped.match(/Use\s+[^\s]+\s+as the exact source master\.\s*Motion:\s*(.+?)(?:\.|$)/i);
   if (useMaster?.[1]) return useMaster[1].trim();

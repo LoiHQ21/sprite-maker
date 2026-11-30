@@ -11,6 +11,12 @@
 - Closing the window now asks for confirmation, and warns when chats are still generating.
 - The Settings sidebar separates "Defaults for new chats" (Providers, Project art) from "Setup", with a one-line hint under each item. Each chat-settings tab says what it starts from.
 - Added `docs/en/questions-and-answers.md`, a Q&A on how the app behaves.
+- A failed rig animation is now written into the chat with a plain explanation and what to try; error pop-ups stay until closed, and rig-fit warnings show as notices.
+- Fixed the automatic retry with bigger motion after "too little motion" rig failures, which never ran because backend errors arrive as objects.
+- Joint placement caps reasoning at medium, so Codex chats at "xhigh" no longer hit the five-minute limit as easily.
+- The chat shows `/animate Walk` instead of the Animate dialog's internal instructions, and only the motion itself is sent to the AI.
+- The sprite result card's **Edit sprite** button is now **Open sprite**.
+- Added `docs/en/usability-notes.md` to track what is hard to use.
 - README opens with a quick start that matches the current app; the tab, shortcut, generation profile, and slash command tables were corrected, and the user guides describe the current navigation.
 
 ### Animation

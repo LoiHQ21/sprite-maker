@@ -137,6 +137,24 @@ Checked in `src-tauri/src/rig/fit.rs` (body-type detection), `src/lib/types.ts` 
 
 ## App behaviour
 
+### What happens when I click Animate in chat, and why did it stop with errors?
+
+**Animate in chat** (in the sprite viewer) opens a dialog that only collects two things: the motion (Walk, Run, and so on) and the animation mode. **Continue in chat** then sends the request from the chat. With Rig mode, three steps follow:
+
+1. The app checks the sprite's silhouette and guesses its body type. It may show warnings here, such as "the legs never separate"; these don't stop the animation.
+2. The chat's AI tool looks at the sprite and returns joint positions and a few key poses. This is the slow step: usually one to three minutes, with a five-minute limit.
+3. The app builds the rig and renders the frames on your computer, then checks that the motion is real: the poses must move enough, the body must move as well as the limbs, and the loop must close.
+
+A debug log from 30 November 2026 showed two real failures:
+
+- **Timeout at step 2.** The chat used Codex at "xhigh" reasoning (Codex's default), and joint placement took longer than five minutes. Joint placement now uses at most medium reasoning.
+- **Rejected at step 3.** The AI's walk moved the arms and legs but not the torso ("the biped body stays rigid"). The app is meant to retry automatically with bigger motion, but a bug stopped the retry from running. That's fixed.
+
+Until the fix in [usability notes](usability-notes.md), a failure left nothing in the chat: the error was a pop-up that vanished after four seconds. Failures are now written into the chat with an explanation and what to try. The full record of any run is always in **Debug log** (top right of the chat).
+
+Checked in `src/lib/rig-animation-orchestrator.ts` (`orchestrateRigOnlyAnimation`), `src-tauri/src/rig/validate.rs` (`missing_body_motion`), and `src-tauri/src/providers/prompt.rs` (the five-minute limit).
+
+
 ### Does the app ask before closing?
 
 Yes, since this Q&A started. Closing the window asks "Close Sprite Studio?". If chats are still generating it says how many and warns that closing stops them. Choose **Keep open** to cancel.
@@ -154,8 +172,6 @@ Implemented in `src/lib/close-confirmation.ts` (message text, tested in `scripts
 
 ## Open questions
 
-Things to look into next. Move an item into a section above once it has an answer.
+Questions still to answer. Move an item into a section above once it has an answer. Things that are hard to use go in [usability notes](usability-notes.md) instead.
 
-- Default animation mode and default generation size for new chats (see "Does each chat start from the defaults").
-- A button to create worktrees, so the character pack, direction set, motion batch, character contract, and shared palette tools stop being greyed out.
-- Bring in the unmerged upstream fixes (JohnKinyanjui/sprite-maker pull request 18): path safety, the MCP server using a different database folder, and several crashes.
+- Bring in the unmerged upstream fixes (JohnKinyanjui/sprite-maker pull request 18): path safety, the MCP server using a different database folder, and several crashes. Is anything in it risky?

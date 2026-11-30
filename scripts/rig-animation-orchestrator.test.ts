@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   extractAnimateMotion,
   extractMasterPathFromPrompt,
+  isRetryableRigMotionError,
+  rigChatDisplayPrompt,
+  rigSuggestionReasoning,
   formatBlockingQualityNotice,
   isAnimateWithoutResolvableMaster,
   needsNativeRigMasterPhase,
@@ -136,5 +139,33 @@ describe("rig animation orchestrator helpers", () => {
       { severity: "warning", checkType: "duplicate", message: "Adjacent frames are identical", ignored: false },
     ]);
     expect(notice).toContain("Adjacent frames are identical");
+  });
+
+  test("caps slow reasoning levels for joint placement", () => {
+    expect(rigSuggestionReasoning("xhigh")).toBe("medium");
+    expect(rigSuggestionReasoning("high")).toBe("medium");
+    expect(rigSuggestionReasoning("medium")).toBe("medium");
+    expect(rigSuggestionReasoning("low")).toBe("low");
+    expect(rigSuggestionReasoning(undefined)).toBeUndefined();
+  });
+
+  test("retries motion failures however the backend error arrives", () => {
+    const body = { code: "missing_body_motion", message: "The limbs move, but the biped body stays rigid." };
+    expect(isRetryableRigMotionError(body)).toBe(true);
+    expect(isRetryableRigMotionError(JSON.stringify(body))).toBe(true);
+    expect(isRetryableRigMotionError(new Error("imperceptible_rig_motion"))).toBe(true);
+    expect(isRetryableRigMotionError({ code: "provider_timeout", message: "Codex CLI did not answer within five minutes." })).toBe(false);
+  });
+
+  test("shows the short request for prompts built by the Animate dialog", () => {
+    const built = "/animate Use assets/characters/ranger.png as the exact source master. Motion: Walk. Plan a repeatable loop at 12 FPS.";
+    expect(rigChatDisplayPrompt(built, "Walk")).toBe("/animate Walk");
+    expect(rigChatDisplayPrompt(built)).toBe("/animate Walk");
+    expect(rigChatDisplayPrompt("/animate walk cycle", "walk cycle")).toBe("/animate walk cycle");
+  });
+
+  test("motion stops at the sentence end but keeps decimals", () => {
+    expect(extractAnimateMotion("/animate Use a.png as the exact source master. Motion: Walk. Plan a repeatable loop at 12 FPS.")).toBe("Walk");
+    expect(extractAnimateMotion("/animate Use a.png as the exact source master. Motion: hop 1.5 m high. Plan a loop.")).toBe("hop 1.5 m high");
   });
 });

@@ -14,7 +14,7 @@ import {
 } from "$lib/manifest-path";
 import {
   extractAnimateMotion, formatBlockingQualityNotice, orchestrateRigOnlyAnimation,
-  resolveMasterAfterProviderMasterPhase, validatePolishedFrame,
+  resolveMasterAfterProviderMasterPhase, rigChatDisplayPrompt, validatePolishedFrame,
 } from "$lib/rig-animation-orchestrator";
 import type { Animation, AnimationPolishMode, Asset, AssetPack, Conversation, GenerationManifest, Message, ProviderRequestOptions, Rig, Worktree } from "$lib/types";
 
@@ -202,9 +202,10 @@ export async function runNativeRigChatAnimation(input: NativeRigChatInput): Prom
   const assistantText = notices.length
     ? `Rendered ${orchestrated.render.animation.frames.length} native rig frames for ${input.asset.name}. GENERATION_WARNING: ${notices.join(" ")}`
     : `Rendered ${orchestrated.render.animation.frames.length} native rig frames for ${input.asset.name}. Open the Rig tab to adjust points and poses.`;
+  const displayPrompt = rigChatDisplayPrompt(input.prompt, input.motion);
   let messages = input.assistantOnly
     ? await api.recordChatAssistant(input.conversation.id, assistantText)
-    : await api.recordChatTurn(input.conversation.id, input.prompt, assistantText);
+    : await api.recordChatTurn(input.conversation.id, displayPrompt, assistantText);
   const library = await api.listAssets(input.workspaceId);
   const ordered = orchestrated.render.assetIds
     .map(id => library.find(asset => asset.id === id))
@@ -227,7 +228,7 @@ export async function runNativeRigChatAnimation(input: NativeRigChatInput): Prom
   void api.queueQualityAnalysis(orchestrated.render.animation.id).catch(() => undefined);
   let renamed: Conversation | undefined;
   if (input.conversation.title === "New conversation") {
-    const title = conversationTitleFromPrompt(input.prompt);
+    const title = conversationTitleFromPrompt(displayPrompt);
     await api.renameConversation(input.conversation.id, title);
     renamed = { ...input.conversation, title };
   }

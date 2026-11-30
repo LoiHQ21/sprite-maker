@@ -46,14 +46,15 @@
   import { normalizeManifestPath } from "$lib/manifest-path";
   import {
     extractAnimateMotion, isAnimateWithoutResolvableMaster, needsNativeRigMasterPhase,
-    resolveAnimateMasterAsset, resolvePolishMode, shouldOrchestrateNativeRig, shouldRunNativeRigFirst,
+    resolveAnimateMasterAsset, resolvePolishMode, rigChatDisplayPrompt, shouldOrchestrateNativeRig, shouldRunNativeRigFirst,
   } from "$lib/rig-animation-orchestrator";
   import { persistConversationLogs } from "$lib/conversation-log";
   import {
     type ActiveChatRequest, animationFrameAssets, appendAssistantDelta, appendConversationActivity, buildChatContext,
     applyAnimationPolishModeToPrompt, buildFullRedrawPrompt, buildMotionPrompt, buildProviderOptions, buildRigPolishPrompt, chatActivityLines, clearConversationRunningRequest, clearRunningRequest, parallelGenerationsInWorkspace,
-    generationRequestFromProfile, inferChatCommand, isTerminalProviderEvent, unacceptedGenerationNotice,
+    generationRequestFromProfile, inferChatCommand, isTerminalProviderEvent, mergeAssistantGenerationMetadata, unacceptedGenerationNotice,
   } from "$lib/chat-generation-finalize";
+  import { explainRigFailure, rigFailureMessage } from "$lib/rig-failure";
   import {
     attachedReferenceNotice, composerReferenceCategory, importReferenceFiles, importReferencePaths, mergeImportedReferences,
     persistConversationReferences, referenceOverflowNotice, remainingReferenceSlots,
@@ -168,7 +169,9 @@
   async function currentMotionPlan(){const user=messages.findLast(message=>message.role==="user");if(!user)return undefined;return api.planMotion(user.content,generationOptions()).catch(()=>undefined);}
 
   function notify(message:string,kind:"error"|"notice"="notice") {
-    toast={message,kind}; if(toastTimer)window.clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast=undefined,4200);
+    toast={message,kind}; if(toastTimer)window.clearTimeout(toastTimer);toastTimer=undefined;
+    // Errors stay until closed so they can be read; notices fade on their own.
+    if(kind==="notice")toastTimer=window.setTimeout(()=>toast=undefined,4200);
   }
   function resetGenerationSessions(){
     for(const controller of Object.values(nativeRigAbortControllers))controller.abort();
@@ -340,13 +343,18 @@
         const abortController=new AbortController();
         nativeRigAbortControllers={...nativeRigAbortControllers,[conversation.id]:abortController};
         runningRequests={...runningRequests,[conversation.id]:{id:requestId,conversationId:conversation.id,workspaceId:workspace.id,worktreeId:worktree?.id,prompt:outboundPrompt,command,generation:generationOptions(),knownPackIds:packs.map(pack=>pack.id),startedAt:Date.now(),polishMode,motion}};
-        const native=await runNativeRigChatAnimation({
+        let native:Awaited<ReturnType<typeof runNativeRigChatAnimation>>;
+        try{native=await runNativeRigChatAnimation({
           conversation,workspaceId:workspace.id,worktree,prompt:outboundPrompt,asset:animateMaster!,motion,profile,
           providerId:conversation.provider,model:profile.model||undefined,reasoningEffort:profile.reasoningEffort||undefined,
           knownPackIds:packs.map(pack=>pack.id),currentAssets:assets,polishMode,signal:abortController.signal,
-          onFitWarning:(message)=>{trackConversationActivity(conversation.id,[message],"warning",{category:"rig",eventType:"fit_warning"});notify(message,"error");},
+          onFitWarning:(message)=>{trackConversationActivity(conversation.id,[message],"warning",{category:"rig",eventType:"fit_warning"});notify(message);},
           onActivity:(line)=>{trackConversationActivity(conversation.id,[line], "info",{category:"rig",eventType:"rig_activity"});},
-        });
+        });}
+        catch(error){
+          if(!(error instanceof DOMException&&error.name==="AbortError"))await recordRigFailure(conversation.id,rigChatDisplayPrompt(outboundPrompt,motion),animateMaster!.name,error,requestId);
+          throw error;
+        }
         const nextControllers={...nativeRigAbortControllers};delete nextControllers[conversation.id];nativeRigAbortControllers=nextControllers;
         generationManifest=await api.getGenerationManifest(workspace.id).catch(()=>null);
         if(selectedConversation?.id===conversation.id){
@@ -447,6 +455,16 @@
     trackConversationActivity(conversationId,["Generation state was out of sync — refreshing the chat"],"warning",{category:"pipeline",eventType:"stale_running_recovered"});
     messages=await api.listMessages(conversationId);
   }
+  /** Write a failed rig animation into the chat so its reason stays visible after the progress panel closes. */
+  async function recordRigFailure(conversationId:string,prompt:string|undefined,spriteName:string,error:unknown,requestId:string){
+    try{
+      const text=rigFailureMessage(explainRigFailure(error),spriteName);
+      const recorded=prompt?await api.recordChatTurn(conversationId,prompt,text):await api.recordChatAssistant(conversationId,text);
+      const assistant=recorded.findLast(message=>message.role==="assistant");
+      if(assistant)await api.updateMessageMetadata(assistant.id,mergeAssistantGenerationMetadata(assistant.metadata,{outcome:{kind:"generation-outcome",requestId,status:"failed"}}));
+      if(selectedConversation?.id===conversationId)messages=await api.listMessages(conversationId);
+    }catch(recordError){console.error(recordError);}
+  }
   /** Live check: long generation awaits must not act on a chat the user has since left. */
   function viewingConversation(conversationId:string){return selectedConversation?.id===conversationId;}
   async function finalizeChatGeneration(request:ActiveChatRequest,response:string){
@@ -507,7 +525,8 @@
     const polishMode=conversationAnimationMode;
     if(polishMode==="rig"){
       activeTab="chat";
-      await send(buildMotionPrompt(asset,motion,polishMode,generationProfile));
+      // send() already records and reports a failure; don't raise it a second time.
+      try{await send(buildMotionPrompt(asset,motion,polishMode,generationProfile));}catch{/* reported by send() */}
       return;
     }
     activeTab="chat";
@@ -674,7 +693,7 @@
                   knownPackIds:packs.map(pack=>pack.id),
                   currentAssets:assets,
                   onActivity:(line)=>{trackConversationActivity(payload.conversationId,[line],"info",{category:"rig",eventType:"rig_activity",requestId:nativeRequestId});},
-                  onFitWarning:(message)=>{trackConversationActivity(payload.conversationId,[message],"warning",{category:"rig",eventType:"fit_warning",requestId:nativeRequestId});notify(message,"error");},
+                  onFitWarning:(message)=>{trackConversationActivity(payload.conversationId,[message],"warning",{category:"rig",eventType:"fit_warning",requestId:nativeRequestId});notify(message);},
                   signal:abortController.signal,
                   masterResponse:payload.content,
                   parallelGenerationActive:parallelActive,
@@ -687,6 +706,7 @@
                   notify("Native rig orchestration cancelled");
                 }else{
                   trackConversationActivity(payload.conversationId,[`Native rig failed: ${errorMessage(error)}`],"error",{category:"rig",eventType:"rig_failed",requestId:nativeRequestId});
+                  await recordRigFailure(payload.conversationId,undefined,"the new character",error,nativeRequestId);
                   throw error;
                 }
               }
