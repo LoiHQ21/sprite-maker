@@ -8,6 +8,7 @@ Related: [Q&A](questions-and-answers.md) answers questions about how the app beh
 
 | Problem | Where | Idea for a fix |
 | --- | --- | --- |
+| **No direct way to ask for an animation the AI draws frame by frame.** It takes a hand-written `/sprite` strip prompt with the right total size, then Import strip through a file picker, which is buried under Animations → Align → Production. | Chat, Animations editor | Add a "Draw frames with AI" option (or `/strip` command) that requests the strip at the right size and imports it automatically. |
 | **Rig walks on a single image are unusable for humanoids.** The ranger test (30 November 2026): legs swung sideways like kicks, limbs stretched. Front-facing sprites can't walk with a 2D rig, and the single-image engine warps the picture instead of moving solid parts. | `/animate`, Rig tab | Warn when the sprite isn't side view (the facing check already exists); steer humanoids to the parts-sheet path. |
 | **The parts-sheet path, the one that works, is hidden.** It only happens when you describe a new humanoid and its motion in plain words, with no slash command and no sprite selected. | Chat | Add an explicit command or button, such as "Make a rig-ready character", and mention it in the Animate dialog. |
 | **Ask AI makes a cluttered skeleton:** about 27 points with duplicate names (two "neck", two "knee_l") and overlapping capsules. | Rig tab → Ask AI, and `/animate` | Ask for the template's 14 named joints only; reject duplicate names; limit capsule overlap. |

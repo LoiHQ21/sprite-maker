@@ -187,6 +187,28 @@ Parts sheets are drawn **side view, facing right**.
 
 Possible improvements are tracked in [usability notes](usability-notes.md): Ask AI for poses only on an existing skeleton, a simpler AI skeleton, a warning for front-facing sprites, and a visible way to request a parts sheet.
 
+### Can the app make animations where the AI draws every frame, instead of the rig?
+
+Yes, three ways. None has its own button or command yet.
+
+| Way | How | Good for | Watch out for |
+| --- | --- | --- | --- |
+| **Strip import** (recommended) | Ask the AI for one wide image with all the poses side by side, then **Animations → Align → Production → Import strip** cuts it into frames | Walks, runs, attacks: real redrawn poses, including front or three-quarter views | The character can change slightly between poses; use the cleanup tools afterwards |
+| **Full redraw** animation mode | Chat settings → Animation → Redraw, then `/animate`. The rig makes rough frames and the AI redraws each one, keeping the pose | A hand-drawn look once the rig poses are right | Experimental. It copies the rig's poses, so bad rig poses give bad redraws |
+| **Video import** | **Animations → Align → Production → Import video**: frames extracted from a clip (for example from an AI video tool), then you keep or drop each one | Motion from a video source | Needs a clean clip with a plain background |
+
+Steps for a strip:
+
+1. In the chat with your character, attach it as the focused reference (paperclip, then the crosshair on the image) so the AI copies it.
+2. Send a `/sprite` request that names the **whole strip size**. A size in the prompt overrides the chat's size setting. For example:
+   `/sprite A horizontal sprite strip, 512×128: 4 frames of this ranger's walk cycle, side view facing right, the same character in every frame, evenly spaced in one row, transparent background, no grid lines or labels`
+3. Open **Media Gallery → Animations**, click **Align**, go to **Production**, and click **Import strip**. Pick the strip image from your project's `assets` folder. The app finds the gaps between poses, warns about grid lines, and asks how many frames.
+4. Save the animation, then clean it up. With an anchor set (Sprites → the character → **Set as character anchor**), **Normalize to anchor** lines every frame up to the same size and ground line. **Align** nudges single frames, and **Quality** flags drift.
+
+Why a strip and not separate images: generated together, the poses keep the same size and style better than images generated one at a time. That's also what the user guide recommends ("strip-first for locomotion").
+
+Checked in `src/lib/components/AnimationEditor.svelte` (`importStrip`), `src-tauri/src/pipeline/strip.rs`, `src/lib/chat-generation-finalize.ts` (`buildFullRedrawPrompt`), and `src-tauri/src/sprite_harness/prompt.rs` (an explicit size in the prompt overrides the chat's size; `/sprite` forces a single image).
+
 ## App behaviour
 
 ### What happens when I click Animate in chat, and why did it stop with errors?
