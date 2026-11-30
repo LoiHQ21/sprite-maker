@@ -120,7 +120,7 @@
 
     <div class="tab-panel">
       {#if activeTab === "provider"}
-        <p class="tab-hint">Switch provider without losing this chat's history.</p>
+        <p class="tab-hint">The AI tool this chat uses. New chats start with the one set in Settings → Providers. Switching keeps this chat's history.</p>
         <div class="provider-grid">
           {#each agentProviders as item}
             <button class="provider-chip" class:active={item.id === provider?.id} disabled={providerSwitchDisabled} onclick={() => chooseProvider(item.id)}>
@@ -155,12 +155,12 @@
           </div>
         {/if}
       {:else if activeTab === "style"}
-        <p class="tab-hint">Overrides the project style for this chat only.</p>
+        <p class="tab-hint">Starts with the project's art style. Pick another to use it in this chat only.</p>
         <div class="style-block" class:locked={disabled} inert={disabled}>
           <StylePicker value={conversationStyle} {customStyles} allowInherit inheritedStyle={workspaceStyle} compact onChange={chooseStyle}/>
         </div>
       {:else if activeTab === "animation"}
-        <p class="tab-hint">For <code>/animate</code> and motion requests in this chat.</p>
+        <p class="tab-hint">How <code>/animate</code> and other motion requests in this chat make frames. New chats start with Rig.</p>
         <div class="segmented animation-segmented" aria-label="Animation mode">
           {#each ANIMATION_POLISH_MODES as option}
             {@const Icon = animationIcon(option.id)}
@@ -175,7 +175,7 @@
           <p>{selectedAnimation.description}</p>
         </div>
       {:else}
-        <p class="tab-hint">Quality, canvas, frames, and image API for this chat.</p>
+        <p class="tab-hint">Size, frame count, speed, and image model for everything this chat makes. New chats start at Mid.</p>
         <GenerationProfileFields profile={generationProfile} {provider} {imageProviders} compact {disabled} onChange={onGenerationProfile}/>
       {/if}
     </div>

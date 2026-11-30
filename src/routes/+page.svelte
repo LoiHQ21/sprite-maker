@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { open } from "@tauri-apps/plugin-dialog";
+  import { ask, open } from "@tauri-apps/plugin-dialog";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { closeConfirmation } from "$lib/close-confirmation";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { Archive, X, Trash2, FolderMinus, Pencil, RotateCcw } from "lucide-svelte";
   import ProjectSidebar from "$lib/components/ProjectSidebar.svelte";
@@ -612,6 +614,14 @@
       if(tab){event.preventDefault();activeTab=tab;}
     };
     window.addEventListener("keydown",shortcuts);
+    // Ask before the window closes so a stray click doesn't end running generations.
+    const unlistenClose=getCurrentWindow().onCloseRequested(async(event)=>{
+      const {title,message}=closeConfirmation(Object.keys(runningRequests).length);
+      try{
+        const confirmed=await ask(message,{title,kind:"warning",okLabel:"Close",cancelLabel:"Keep open"});
+        if(!confirmed)event.preventDefault();
+      }catch(error){console.error(error);}
+    }).catch(error=>{console.error(error);return undefined;});
     // Surface render and async failures instead of leaving a view that silently
     // stops responding.
     const reportError=(error:unknown)=>{console.error(error);notify(`Something went wrong: ${errorMessage(error)}`,"error");};
@@ -739,7 +749,7 @@
         }
       }
     });
-    return()=>{unlistenPromise.then(unlisten=>unlisten());window.removeEventListener("keydown",shortcuts);window.removeEventListener("error",onWindowError);window.removeEventListener("unhandledrejection",onRejection);if(toastTimer)clearTimeout(toastTimer);};
+    return()=>{unlistenPromise.then(unlisten=>unlisten());void unlistenClose.then(unlisten=>unlisten?.());window.removeEventListener("keydown",shortcuts);window.removeEventListener("error",onWindowError);window.removeEventListener("unhandledrejection",onRejection);if(toastTimer)clearTimeout(toastTimer);};
   });
 </script>
 

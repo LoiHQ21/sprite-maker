@@ -1,0 +1,160 @@
+# Sprite Studio Q&A
+
+Plain answers to questions that came up while learning the app, checked against the code. Add to it whenever something is unclear, and correct an answer when the app changes.
+
+Each answer says where it was checked, so it can be re-verified later. "Checked" means read in the code; the AI-driven steps have not been run end to end.
+
+Related pages:
+
+- [User guide](user-guide.md): the full manual.
+- Field guide and walkthrough: illustrated pages kept outside the repository (private links shared in the working session).
+
+---
+
+## Commands
+
+### What is the difference between `/sprite` and `/character`?
+
+Both make a still image, but they set different rules for the AI.
+
+| | `/sprite` | `/character` |
+| --- | --- | --- |
+| Number of frames | Always one | Not forced; normally one, but a request that describes motion can come back animated |
+| What kind of thing | Guessed from your words: character, creature, prop, terrain, and so on | Always treated as a character |
+| Instructions the AI gets | The ones for the guessed kind | The character instructions |
+| Saved to | The folder for the guessed kind | `assets/characters/` |
+
+The character instructions ask for an original design with a clear face, hands and silhouette, consistent proportions, three costume layers, a palette with fixed roles (outline, shadow, base, accent), and a steady foot line. The point is a master image that animates well.
+
+When to use which:
+
+- **`/character`** for a humanoid or hero you plan to animate.
+- **`/sprite`** for items, props, and anything that stays still.
+- **Plain words** (no command) for creatures. The app picks creature instructions, which suit four legs, wings, or many legs; `/character` would force humanoid rules on them.
+
+A third path: if you describe a **new humanoid and its motion in plain words**, with no command and no sprite selected (for example "create a knight that walks"), and the chat's animation mode is Rig, Polish, or Redraw, the app does it in two passes. First it asks the AI for a **parts sheet**: head, torso, and each arm and leg segment drawn separately, so the rig can move them without tearing. Then it builds the rig and renders the walk itself. `/character` never triggers this.
+
+Checked in `src-tauri/src/sprite_harness/prompt.rs` (`routed_category`, the `match command` block, `parts_master_canvas`), `src/lib/rig-animation-orchestrator.ts` (`needsNativeRigMasterPhase`), and `src-tauri/resources/skills/sprite-director/references/character-harness.md`.
+
+---
+
+## Settings and defaults
+
+### Is the Settings window the defaults?
+
+Partly. Two of its sections are defaults that new chats start from. The rest is setup. Since this Q&A started, the Settings sidebar groups them that way: **Defaults for new chats** and **Setup**.
+
+| Setting | Where | Applies to | What new chats get |
+| --- | --- | --- | --- |
+| AI tool | Settings → Providers → **Use for new chats** | Every project on this computer | That tool. Existing chats keep theirs. |
+| Art style | Settings → Project art | This project only | That style ("Use project art") |
+| Image models and API keys | Settings → Image generation | This computer | Nothing directly; each chat picks its own image model |
+| Theme | Settings → Appearance | This computer | — |
+| Skills | Skills in the sidebar | Every project on this computer | All enabled skills are added to every request |
+| Custom art styles | Arts in the sidebar | Every project on this computer | Available to pick |
+
+Checked in `src/routes/+page.svelte` (`changeDefaultProvider`, `changeWorkspaceStyle`, `saveCustomSkills`, `saveCustomArts`), which save to the keys `default-agent-provider`, `workspace-style:<project>`, `custom-skills`, and `custom-arts`.
+
+### Does each chat start from the defaults and let me change them?
+
+Yes, with one gap: two of the four chat settings have no default you can change.
+
+| Chat settings tab | A new chat starts with | Can you change the starting value? |
+| --- | --- | --- |
+| Provider | The AI tool from Settings → Providers | Yes |
+| Style | The project art style | Yes, in Settings → Project art |
+| Animation | Rig | No, always Rig |
+| Generation | Mid: 128×128, Auto frames 8–12, 12 FPS, the AI tool's own image model | No, always Mid |
+
+Whatever you change in a chat's settings applies to that chat only and is remembered for it.
+
+Checked in `src/lib/generation-profiles.ts` (`normalizeGenerationProfile` defaults to `mid`) and `src/routes/+page.svelte` (`newConversation`, `chooseConversation`).
+
+**Possible improvement:** add default animation mode and default generation size to Settings → Defaults for new chats.
+
+---
+
+## Chat settings
+
+### What are Style, Animation, and Generation? Do they all apply to the same chat?
+
+They all belong to the same chat, and each controls a different part of what that chat makes:
+
+| Tab | Controls | Affects |
+| --- | --- | --- |
+| **Provider** | Which AI tool answers, its model, and how hard it thinks (reasoning) | Every message in the chat |
+| **Style** | The art style: palette, shapes, line work | Every image the chat makes |
+| **Animation** | How frames are made when you animate | Only `/animate` and other motion requests |
+| **Generation** | Canvas size, frame count, frames per second, which image model draws | Every image and animation the chat makes |
+
+So a chat set to Pixel RPG, Rig, and Low makes 64×64 Pixel RPG images, and animates them with the rig. To make the same character in another style, start a new chat rather than switching styles halfway through one.
+
+### What are the Animation options, and how do I use them?
+
+All three start the same way: the AI marks the joints on your sprite and the app builds a rig (points and bones). They differ in what happens after the app renders the frames from the rig.
+
+| Option | What happens after the rig renders | AI cost | Best for | Weak at |
+| --- | --- | --- | --- | --- |
+| **Rig** (default) | Nothing. The rendered frames are the result. | One request to place the joints (a second if the first fails) | Walks, runs, idles, bobbing objects; anything where parts swing or shift | Anything a cut-out puppet can't do: turning the head, cloth or hair flowing, new details appearing |
+| **AI polish** | The AI repairs joints and outlines on each frame, keeping the poses | The joints, plus an AI pass that edits every frame | Rig results that look right but have broken elbows, knees, or edges | Same motion limits as Rig |
+| **Full redraw** (experimental) | The AI redraws every frame, using the rig frames as a pose guide | The joints, plus an AI pass that draws every frame | A hand-drawn look | The character can drift from the original between frames |
+
+How to choose one:
+
+1. Open **Chat settings → Animation** and pick the option before you send `/animate`. It stays set for that chat.
+2. Or, in **Sprites**, click a sprite, click **Animate in chat**, and set **Animation mode** in that dialog.
+
+Start with Rig. Switch to AI polish only if joints look broken, and try Full redraw last.
+
+Checked in `src/lib/animation-polish-modes.ts`, `src/routes/+page.svelte` (`send`), and `src/lib/chat-generation-run.ts`.
+
+### What kind of pixel art works with the rig?
+
+The rig cuts the sprite into regions around each bone and rotates or moves those regions. It never draws new pixels. A sprite rigs well when its parts are easy to tell apart.
+
+Works well:
+
+- **A transparent background** and a single, centred figure.
+- **Side view.** The rig moves parts in the flat plane of the image, which suits side-view walks, runs, attacks, and idles.
+- **Limbs clearly apart from the body**, for example legs with a visible gap between them and arms not drawn on top of the chest.
+- **Bold, simple shapes** with a dark outline, as in most pixel-art styles.
+- **At least about 32×32 pixels.** Rotating a part moves whole pixels, so very small sprites lose detail and thin lines break. 64×64 to 128×128 is a good range.
+
+Works poorly:
+
+- Front-facing or three-quarter walks: legs and arms overlap the body.
+- Long flowing capes, hair, or skirts, which can't bend.
+- Crowded scenes or several characters in one image.
+
+Body types the rig knows: **biped** (humanoid), **quadruped**, **winged**, **serpentine**, **object**, and **amorphous** (blob-like, such as a slime). **Rig check** in the Rig tab guesses the body type from the silhouette, using cues such as "taller than wide", "two separated legs", "longer than tall", and "very wide silhouette".
+
+For humanoids you can sidestep most of these limits with a parts sheet: see the third path under `/sprite` and `/character`.
+
+Checked in `src-tauri/src/rig/fit.rs` (body-type detection), `src/lib/types.ts` (`RigMorphology`), and the rig description in `README.md`.
+
+---
+
+## App behaviour
+
+### Does the app ask before closing?
+
+Yes, since this Q&A started. Closing the window asks "Close Sprite Studio?". If chats are still generating it says how many and warns that closing stops them. Choose **Keep open** to cancel.
+
+Implemented in `src/lib/close-confirmation.ts` (message text, tested in `scripts/close-confirmation.test.ts`) and `src/routes/+page.svelte` (`onCloseRequested`).
+
+---
+
+## Corrections to earlier advice
+
+- **"Ask for the character facing left."** That only matters for the anchor tools (auto-orient and direction sets), which treat west-facing as standard, and several of those are switched off. For the rig and normal use, either direction works. Parts sheets are drawn facing right.
+- **"Rig body types include blob and props."** The editor's list is biped, quadruped, winged, serpentine, object, and amorphous.
+
+---
+
+## Open questions
+
+Things to look into next. Move an item into a section above once it has an answer.
+
+- Default animation mode and default generation size for new chats (see "Does each chat start from the defaults").
+- A button to create worktrees, so the character pack, direction set, motion batch, character contract, and shared palette tools stop being greyed out.
+- Bring in the unmerged upstream fixes (JohnKinyanjui/sprite-maker pull request 18): path safety, the MCP server using a different database folder, and several crashes.

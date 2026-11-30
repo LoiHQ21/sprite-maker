@@ -8,6 +8,9 @@
 - A new project-less start screen lists the two things needed before generating: a ready AI tool and a project folder.
 - When a chat's AI provider is not installed or signed in, the chat now says which one, shows the backend's setup instructions, links to provider settings, and offers another ready provider if there is one. Switching provider stays possible while the current one is not set up.
 - The in-app Guide opens in English, renders headings and quoted examples correctly, and its contents links jump to the right section.
+- Closing the window now asks for confirmation, and warns when chats are still generating.
+- The Settings sidebar separates "Defaults for new chats" (Providers, Project art) from "Setup", with a one-line hint under each item. Each chat-settings tab says what it starts from.
+- Added `docs/en/questions-and-answers.md`, a Q&A on how the app behaves.
 - README opens with a quick start that matches the current app; the tab, shortcut, generation profile, and slash command tables were corrected, and the user guides describe the current navigation.
 
 ### Animation
