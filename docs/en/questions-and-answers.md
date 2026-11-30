@@ -218,6 +218,23 @@ Parts sheets are drawn **side view, facing right**.
 
 Possible improvements are tracked in [usability notes](usability-notes.md): Ask AI for poses only on an existing skeleton, a simpler AI skeleton, a warning for front-facing sprites, and a visible way to request a parts sheet.
 
+### Is the rig only for side-view games?
+
+For walking and running, mostly yes. The rig is cut-out animation: it rotates, shifts, and stretches flat pieces **in the plane of the picture**. So the rule is:
+
+- **Movement parallel to the screen works.** A side-view walk swings the legs left and right across the screen, which the rig can do. The parts-sheet walk test on 30 November 2026 worked this way: solid limbs, eight frames, no stretching.
+- **Movement toward or away from the viewer doesn't.** A front- or back-facing walk moves the legs toward the camera, and turning around needs the side of the body you can't see. The rig can't show depth.
+
+| Works in any view | Needs side view | Doesn't work |
+| --- | --- | --- |
+| Idle breathing and bobbing, waving, arm swings across the screen, hurt and knock-back leans, falling over, squash and stretch (slimes), wings flapping (a bird seen from the front or back), tails, swaying plants, doors and chests, floating items | Walk, run, jump, most attacks | Front or back walks (top-down and isometric games), turning around, anything that reveals a hidden side |
+
+What the app intends for top-down and isometric games: rig the side view, mirror it for the other side, and have the AI **draw** the front and back walks as strips. That's the **direction set** tool (Animations → Align → Character). Two problems today: it's switched off without a worktree, and its strip request conflicts with the general instruction "Pose sheets remain forbidden", so it may not work even once switched on.
+
+The rig can also move pieces up and down and squash them (each bone has offset and scale, not just rotation). A small top-down walk that alternates the feet might be faked that way by hand in the Poses tab. Untested; the AI pose planner and parts sheets are built for side view.
+
+Checked in `src-tauri/src/rig/types.rs` and `src/lib/types.ts` (`RigTransform`: rotate, dx, dy, scale), `src-tauri/src/pipeline/direction_set.rs` (the strip prompt for other facings), and the parts handoff contract in `src-tauri/src/sprite_harness/prompt.rs` ("right-facing side-view").
+
 ### Can the app make animations where the AI draws every frame, instead of the rig?
 
 Yes, three ways. None has its own button or command yet.

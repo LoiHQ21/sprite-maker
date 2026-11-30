@@ -8,6 +8,8 @@ Related: [Q&A](questions-and-answers.md) answers questions about how the app beh
 
 | Problem | Where | Idea for a fix |
 | --- | --- | --- |
+| **The playback preview cuts the character off:** in the parts-sheet test the walking character spilled outside the checkerboard area. Possibly the preview zoom or box size; not yet confirmed. | Animations editor preview | Check the preview's sizing at 2× zoom against the frame size. |
+| **Nothing tells you the rig suits side view only.** Top-down and isometric users find out by getting a bad walk. | Animate dialog, Rig tab | Ask for the game view up front (the anchor dialog already has the presets) and steer front and back walks to AI strips. |
 | **The app contradicts itself about AI strips.** The user guide and the Import strip tool say "strip-first", but the instructions sent to the AI say "Pose sheets remain forbidden", so the AI may refuse to draw one. | Chat, user guide, `src-tauri/src/sprite_harness/prompt.rs` | Decide whether AI-drawn strips are allowed. If yes, add a `/strip` command whose instructions permit them. |
 | **The parts-sheet path depends on hidden word lists.** It needs a "make" word, a motion word, and a word from a fixed humanoid list; "ranger", for example, isn't on it, so "create a forest ranger that walks" silently uses the weaker single-image rig. | Chat | An explicit option or command for parts characters instead of keyword matching (`humanoid_subject` in `src-tauri/src/sprite_harness/prompt.rs`). |
 | The **Import sprite strip** dialog is labelled "CONTRACT RETRY". | Animations → Align → Production → Import strip | Give it its own title. |

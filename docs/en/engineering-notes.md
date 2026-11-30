@@ -10,6 +10,8 @@ Last updated 30 November 2026, at version 0.3.3 on branch `claude/laughing-carso
 
 Written after the first review, the roadmap audit, the UI inventory, and one real animation test (the ranger walk, which failed). Revisit after the parts-sheet and AI-strip tests.
 
+**Update, 30 November 2026: the parts-sheet test passed.** A side-view character from a parts sheet walked with solid limbs and no stretching (8 frames at 83 ms). The owner's verdict: "kind of works". So the rig core is real, but it suits **side-view** games: it can't show depth, so front and back walks for top-down and isometric games need AI-drawn strips (the direction set tool, currently blocked; see the [Q&A](questions-and-answers.md#is-the-rig-only-for-side-view-games)).
+
 **Bottom line:** strong engineering underneath, an unfinished product on top, and the headline feature, character animation, not yet proven.
 
 | Area | Verdict |
@@ -123,7 +125,7 @@ Findings:
 
 - **Cleanup is improvised per run.** Background removal, downscaling, and palette cleanup are written fresh by the agent each time, so results vary, runs are slow, and they cost tokens. A bundled, tested cleanup script (or Rust command) the agent just calls would make this faster and consistent. Probably the single best quality and speed improvement for still sprites.
 - **Static props are drawn by code** (`sprite_tool.py` primitives), so they look cruder than painted characters. Consider letting props use the image generator too.
-- **The instructions forbid pose sheets** ("Pose sheets remain forbidden"), which contradicts the strip-first advice in the user guide and the Import strip tooling.
+- **The instructions forbid pose sheets** ("Pose sheets remain forbidden"), which contradicts the strip-first advice in the user guide, the Import strip tooling, and the direction set tool, which asks the AI for one horizontal strip per facing (`src-tauri/src/pipeline/direction_set.rs`).
 
 ## Rig system
 
