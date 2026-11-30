@@ -7,6 +7,7 @@ Each answer says where it was checked, so it can be re-verified later. "Checked"
 Related pages:
 
 - [User guide](user-guide.md): the full manual.
+- [Usability notes](usability-notes.md) and [engineering notes](engineering-notes.md): what to improve, user-facing and technical.
 - [Field guide](https://claude.ai/artifact/PFR6X5eWBcWkcnsedrWFjX): every feature with a screenshot. Private page; only its owner can open it.
 - [Walkthrough](https://claude.ai/artifact/TKP5RtyPW2FyW6bnNBe8tq): step by step from install to an exported sprite. Private page; only its owner can open it.
 

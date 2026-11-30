@@ -1,0 +1,124 @@
+# Engineering notes
+
+Technical findings about this fork: what was checked, what's broken, and what to improve. User-facing friction is tracked in [usability notes](usability-notes.md); explanations of how the app behaves are in the [Q&A](questions-and-answers.md).
+
+Last updated 30 November 2026, at version 0.3.3 on branch `claude/laughing-carson-ls54a3`.
+
+---
+
+## Status
+
+- **Fork:** `LoiHQ21/sprite-maker`, forked from `JohnKinyanjui/sprite-maker`.
+- **Upstream:** `main` is identical to the fork's `main`. The last upstream commit was 25 September 2026 (v0.3.3). Since then upstream has had one open issue (#17, a screenshot-only UI report with no details) and one unmerged pull request (#18, below).
+- **This fork's work** is on `claude/laughing-carson-ls54a3`, not yet merged into the fork's `main`. See [Changes in this fork](#changes-in-this-fork).
+- **Size:** about 64,500 lines: roughly 49,500 Rust, 4,000 Python, and the rest Svelte/TypeScript.
+
+---
+
+## Building and testing
+
+### Getting a Windows installer
+
+The fork has no local toolchain on the owner's PC; installers are built on GitHub Actions.
+
+- Workflow: `.github/workflows/build-installers.yml`, Windows only for now. It runs on every push to `main` or `claude/**` and on manual dispatch, and uploads the NSIS `.exe` and `.msi` as a run artifact (kept 14 days). It creates no tag or release.
+- A build takes about 18 minutes; most of that is compiling Rust.
+- GitHub Actions had to be enabled on the fork by hand (forks start with workflows off).
+- To add macOS or Linux, copy the matrix and platform steps from `release.yml`.
+- **Careful with `release.yml`:** it runs on tags and manual dispatch, and publishes a public GitHub release.
+
+### Checks to run before pushing
+
+```bash
+bun install --frozen-lockfile
+```
+
+```bash
+bun run check
+```
+
+```bash
+bun test
+```
+
+At the time of writing: `bun run check` reports 0 errors and 8 warnings (unused CSS selectors in `AnimationEditor.svelte`), and `bun test` passes 107 tests.
+
+### Rust tests in a Linux container
+
+`cargo test --lib --manifest-path src-tauri/Cargo.toml` needs the Tauri system libraries (`libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`) and the bundled ffmpeg (`bash scripts/fetch-ffmpeg.sh`).
+
+Result on 30 November 2026: 328 passed, 1 ignored by design, 2 failed. The two failures are `providers::discovery_tests::login_shell_timeout_kills_descendants` and `login_shell_output_is_bounded_when_descendants_inherit_handles`. They fail only in containers whose PID 1 doesn't reap orphaned processes: the killed process becomes a zombie, and `kill -0` still succeeds on it. Not an app bug.
+
+The Rust build also prints 13 compiler warnings (pre-existing).
+
+### Testing the UI without the desktop app
+
+The Svelte frontend runs in a normal browser with `bun run dev` if `window.__TAURI_INTERNALS__` is replaced by a mock that answers `invoke` calls. That's how screenshots and UI checks were done in this fork. The mock isn't committed; it could be worth adding under `scripts/` for UI tests.
+
+---
+
+## Roadmap audit
+
+The upstream roadmap (`docs/en/gap-closure-roadmap.md`, features G01–G29) is marked complete. Checked on 30 November 2026 by tracing each feature from its Tauri command, through `src/lib/api.ts`, to the component that calls it:
+
+- **Built and reachable:** harden, clean alpha, snap grid (G01, G05), per-frame scoring (G09), facing check (G10), video import wizard (G11), contract retry dialog (G12), regional regen with brush mask (G14, G22), rig interpolation and rig-rendered in-betweens (G15, G27), character profile (G06), anchor view presets (G24), GIF export (G19), Sessions tab (G28), the twelve MCP tools (G07, G21), fixture regression tests (G17, G20).
+- **Built but switched off in every project:** character pack export (G02), production score badge (G04), motion batch (G03, G18), direction set and character contract (G13), worktree shared palette (G25). They need a non-General worktree; `activeWorktreeId()` in `src/lib/workspace-load.ts` returns `undefined` for the General worktree, and no UI opens `WorktreeDialog` (`worktreeDialog` is never set to `true` in `src/routes/+page.svelte`).
+- **Deferred on purpose:** optical flow (G16, G29).
+- The roadmap's English checklist leaves Phase 8 unticked; the Italian status file and `competitive-pipeline.md` mark it shipped. The checkbox is stale.
+
+---
+
+## Known bugs and technical debt
+
+### Bugs
+
+- **The MCP server opens a different database from the desktop app.** `APP_IDENTIFIER` in `src-tauri/src/lib.rs` is still `com.jakes.sprite-maker`, but the app uses Tauri's `app_data_dir()` with identifier `com.johnkinyanjui.sprite-studio`. Fixed in upstream PR #18.
+- **Unmerged upstream PR #18** ("Fix path-safety, shared-DB, and crash bugs from repo audit", closed unmerged by its own author on 15 October 2026, never reviewed). It changes 21 files: backup import and restore rejecting paths outside the project; slug sanitising; refusing to delete the home folder; running app-owned Python from the app data folder; replacing symlinks instead of writing through them; crash fixes for vertical strip scoring and rig in-between indices; adjacent-frame interpolation. The branch is fetchable as `refs/pull/18/head` from upstream. Worth porting with its tests.
+- **Joint placement can still time out.** The provider call has a fixed five-minute limit (`src-tauri/src/providers/prompt.rs`). Capping reasoning at medium helps, but nothing shows progress against the limit.
+
+### Technical debt
+
+- **Dense code.** Many Svelte components are written as very long single lines (`AnimationEditor.svelte` is about 89 KB in about 610 lines), and `src/routes/+page.svelte` holds almost all app state in about 800 lines. This makes changes risky and diffs hard to read. Splitting state into stores and formatting components would help.
+- **CI doesn't run the frontend tests.** `.github/workflows/ci.yml` runs `bun run check` but never `bun test`.
+- **Backend error shapes.** Tauri commands reject with `{ code, message }` objects. Frontend code that does `error instanceof Error ? error.message : String(error)` gets `"[object Object]"`. Use `studioErrorCode` and `errorMessage` from `src/lib/types.ts`; this was the cause of the dead motion retry.
+- **Naming drift.** Backend error text says "Auto-suggest"; the Rig tab button is "Auto place".
+- **Docs in two languages.** Every upstream doc exists in English and Italian. The fork's new docs (this file, the Q&A, the usability notes) are English only, and the Italian user guide is falling behind.
+- **Upstream language policy.** The roadmap says "Italian UI strings stay Italian". This fork made the interface English; that matters only if changes are offered back upstream.
+
+---
+
+## Changes in this fork
+
+Newest first; see `CHANGELOG.md` under "Unreleased" for the user-facing summary.
+
+| Commit | Change |
+| --- | --- |
+| `b876e04` | Failed rig animations recorded in the chat; error toasts persist; fit warnings as notices; motion retry fixed; joint placement capped at medium reasoning; short `/animate` display prompt; motion extraction stops at the sentence end; "Edit sprite" renamed "Open sprite"; usability notes added |
+| `c92890f`, `7dcf532` | Close confirmation; Settings grouped into defaults and setup; chat-settings tab hints; Q&A added |
+| `3f4bc34`, `a626776` | Windows installer workflow; three unused components removed (`WelcomeScreen`, `WorkspaceSidebar`, `WorkspaceTabs`) |
+| `e5673a3` | Setup commands shown as inline code in Settings |
+| `211f89b` | English interface; provider setup guidance; Guide rendering and links fixed; README quick start |
+
+---
+
+## Licence and distribution
+
+Not legal advice; a working summary.
+
+- The code is MIT licensed (copyright John Kinyanjui). Using, modifying, and selling it are allowed, provided the copyright and licence notice ship with every copy.
+- The name "Sprite Studio" and its logo aren't covered by the licence. Rebrand before selling.
+- Installers bundle a GPL build of ffmpeg (`scripts/fetch-ffmpeg.*`). Distributing it means following ffmpeg's licence terms, or dropping the bundle and asking users to install ffmpeg themselves.
+- Generation runs through the user's own Codex, Cursor, or Antigravity account. Commercial use of the output and automation of those tools depend on each provider's terms.
+- Third-party Rust and JavaScript dependency licences haven't been audited.
+- Windows installers are unsigned; signing needs a code-signing certificate (see the README's Windows section).
+
+---
+
+## Ideas for later
+
+- A "New worktree" button, or make the worktree-only features work in General.
+- Reuse a sprite's saved rig on the next `/animate` instead of asking the AI for joints every time.
+- Show elapsed time against the five-minute limit while the AI places joints.
+- Defaults for animation mode and generation size in Settings.
+- Commit the browser mock and add Playwright UI tests to CI.
+- Port upstream PR #18.

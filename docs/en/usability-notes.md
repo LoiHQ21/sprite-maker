@@ -2,7 +2,7 @@
 
 Things that were hard to understand or use, found while learning and testing the app. Add an entry as soon as something is confusing, even before there's a fix. When it's fixed, move it to **Fixed** and say how.
 
-Related: [Q&A](questions-and-answers.md) answers questions about how the app behaves.
+Related: [Q&A](questions-and-answers.md) answers questions about how the app behaves; [engineering notes](engineering-notes.md) cover bugs and technical debt.
 
 ## Open
 

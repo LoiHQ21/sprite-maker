@@ -8,6 +8,10 @@ on:
     branches:
       - main
       - "claude/**"
+    # Documentation-only pushes don't change the app, so skip the 18-minute build.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
   workflow_dispatch:
 
 permissions:
