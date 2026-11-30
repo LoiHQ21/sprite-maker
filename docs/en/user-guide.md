@@ -8,11 +8,11 @@ This guide explains **how to use the app** and **how to write requests that prod
 
 ## Quick start
 
-1. **Add a project** — point Sprite Studio at a folder on disk. All PNGs, animations, and metadata stay in that folder.
-2. **Pick a worktree** — Character, Creature, Environment, VFX, etc. Each worktree keeps its own chats and assets organized.
-3. **Start a chat** — describe what you want in plain language or with a slash command.
-4. **Review output** — open sprites at pixel scale, play animations inline, fix issues in the Animate tab.
-5. **Export** — sprite sheets with JSON metadata, or individual PNGs from the workspace.
+1. **Connect an AI tool** — Sprite Studio does not include its own AI. Install and sign in to Codex, Cursor, or Antigravity, then check **Settings → Providers** shows it as **Ready**.
+2. **Add a project** — point Sprite Studio at a folder on disk. All PNGs, animations, and metadata stay in that folder.
+3. **Start a chat** — press **New Chat** and describe what you want in plain language or with a slash command.
+4. **Review output** — play the result in the chat, or open **Media Gallery** to inspect sprites at pixel scale and fix issues in **Animations**.
+5. **Export** — sprite sheets with JSON metadata, or individual PNGs from the project folder.
 
 ---
 
@@ -43,7 +43,7 @@ Split complex work:
 
 1. Master sprite first (`/sprite` or `/character`)
 2. Approve the master in the sprite viewer
-3. Animate with `/animate` or **Animate this** from the viewer
+3. Animate with `/animate` or **Animate in chat** from the viewer
 
 Do not ask for “full game character with 12 animations” in a single message unless you are using a motion template you already trust.
 
@@ -96,18 +96,23 @@ Settings are **saved per chat**, not globally.
 
 ## Workbench tabs
 
-| Tab | Purpose |
-| --- | --- |
-| **Chat** | Generate, attach references, review inline cards |
-| **Sprites** | Browse library, open viewer, **Animate this** |
-| **References** | Worktree reference images |
-| **Animate** | Timeline, quality, aligner, normalize, export |
-| **Rig** | Points, bones, IK, deterministic render |
-| **Sheets** | Build sprite sheets + metadata |
-| **Packs** | Coordinated static collections |
-| **Playground** | Test scale, movement, frame offsets |
+The left sidebar holds **New Chat**, **Media Gallery**, **Guide**, **Skills**, **Arts**, your projects with their chats, and **Settings**. Everything except Chat lives under **Media Gallery**:
 
-Shortcuts: `Ctrl/⌘+1` … `Ctrl/⌘+8` in the workbench.
+| Tab | Shortcut | Purpose |
+| --- | --- | --- |
+| **Chat** | `Ctrl/⌘+1` | Generate, attach references, review inline cards |
+| **Sprites** | `Ctrl/⌘+2` | Browse library, open viewer, **Animate in chat** |
+| **References** | `Ctrl/⌘+3` | Reference images you can attach to chats |
+| **Animations** | `Ctrl/⌘+4` | Timeline, quality, aligner, normalize, export |
+| **Rig** | `Ctrl/⌘+5` | Points, bones, IK, deterministic render |
+| **Sessions** | — | History of harden, motion batch, and contract retry runs |
+| **Terrain** | `Ctrl/⌘+6` | Slice and export terrain atlases |
+| **VFX** | `Ctrl/⌘+7` | Procedural and AI-assisted effects |
+| **Sheets** | `Ctrl/⌘+8` | Build sprite sheets + metadata |
+| **Packs** | `Ctrl/⌘+9` | Coordinated static collections |
+| **Playground** | — | Test scale, movement, frame offsets |
+
+`Ctrl/⌘+N` starts a new chat.
 
 ---
 

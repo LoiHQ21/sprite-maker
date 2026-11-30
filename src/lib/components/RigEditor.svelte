@@ -59,7 +59,7 @@
     const animations = await api.listAnimations(workspaceId, worktreeId);
     const animation = animations.find(item => item.id === animationId);
     if (!animation) {
-      onError("Animazione collegata non trovata dopo l'inserimento degli in-between");
+      onError("Linked animation not found after inserting the in-between frames");
       return;
     }
     const linkedIds = assetIds.length
@@ -219,7 +219,7 @@
   async function renderAnimationInBetweens(fromIndex: number, toIndex: number, steps: number) {
     const animationId = rigId ? linkedAnimationIdForRig?.(rigId) : undefined;
     if (!animationId) {
-      onError("Collega il rig a una animazione prima di inserire in-between renderizzati");
+      onError("Link the rig to an animation before inserting rendered in-between frames");
       return;
     }
     interpolateBusy = true;
@@ -240,7 +240,7 @@
           fromIndex,
           insertedCount: steps,
         };
-        onNotice(`In-between render accodati (job ${result.jobId})`);
+        onNotice(`In-between render queued (job ${result.jobId})`);
       } else {
         await reloadInterpolatedAnimation(animationId, result.assetIds, fromIndex, result.insertedCount);
       }

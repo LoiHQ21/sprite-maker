@@ -20,10 +20,10 @@
       <div><p>EXPORT</p><h2>Character pack</h2></div>
       <button onclick={onClose}><X size={15} /></button>
     </header>
-    <label class="check"><input type="checkbox" bind:checked={includeGif} /> Includi preview animate (GIF)</label>
-    <p class="hint">Le GIF vengono scritte in <code>previews/</code> accanto alle still PNG.</p>
+    <label class="check"><input type="checkbox" bind:checked={includeGif} /> Include animated previews (GIF)</label>
+    <p class="hint">GIFs are written to <code>previews/</code> next to the still PNGs.</p>
     <footer>
-      <button onclick={onClose} disabled={busy}>Annulla</button>
+      <button onclick={onClose} disabled={busy}>Cancel</button>
       <button class="primary" disabled={busy} onclick={() => onExport({ includeAnimatedPreviews: includeGif })}><Package size={12} />{busy ? "Export…" : "Export pack"}</button>
     </footer>
   </section>

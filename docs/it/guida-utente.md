@@ -8,11 +8,11 @@ Questa guida spiega **come usare l'app** e **come formulare richieste che produc
 
 ## Avvio rapido
 
-1. **Aggiungi un progetto** — indica una cartella su disco. PNG, animazioni e metadati restano lì.
-2. **Scegli un worktree** — Character, Creature, Environment, VFX, ecc. Ogni worktree organizza chat e asset.
-3. **Apri una chat** — descrivi cosa vuoi in linguaggio naturale o con un comando slash.
-4. **Controlla l'output** — apri gli sprite a scala pixel, riproduci le animazioni, correggi nella scheda Animate.
-5. **Esporta** — sprite sheet con metadati JSON o PNG singoli dalla workspace.
+1. **Collega uno strumento AI** — Sprite Studio non include una propria AI. Installa e accedi a Codex, Cursor o Antigravity, poi verifica che **Settings → Providers** lo mostri come **Ready**.
+2. **Aggiungi un progetto** — indica una cartella su disco. PNG, animazioni e metadati restano lì.
+3. **Apri una chat** — premi **New Chat** e descrivi cosa vuoi in linguaggio naturale o con un comando slash.
+4. **Controlla l'output** — riproduci il risultato in chat, oppure apri **Media Gallery** per ispezionare gli sprite a scala pixel e correggere in **Animations**.
+5. **Esporta** — sprite sheet con metadati JSON o PNG singoli dalla cartella del progetto.
 
 ---
 
@@ -43,7 +43,7 @@ Suddividi il lavoro complesso:
 
 1. Master sprite (`/sprite` o `/character`)
 2. Approvazione nel viewer
-3. Animazione con `/animate` o **Animate this** dal viewer
+3. Animazione con `/animate` o **Animate in chat** dal viewer
 
 Evita “personaggio completo con 12 animazioni” in un solo messaggio, salvo template già collaudati.
 
@@ -96,18 +96,23 @@ Le impostazioni sono **per chat**, non globali.
 
 ## Schede del workbench
 
-| Scheda | Scopo |
-| --- | --- |
-| **Chat** | Generazione, riferimenti, card inline |
-| **Sprites** | Libreria, viewer, **Animate this** |
-| **References** | Immagini di riferimento del worktree |
-| **Animate** | Timeline, qualità, aligner, normalize, export |
-| **Rig** | Punti, ossa, IK, render deterministico |
-| **Sheets** | Sprite sheet + metadati |
-| **Packs** | Collezioni statiche coordinate |
-| **Playground** | Scala, movimento, offset frame |
+La barra laterale contiene **New Chat**, **Media Gallery**, **Guide**, **Skills**, **Arts**, i progetti con le loro chat e **Settings**. Tutto tranne la Chat si trova in **Media Gallery**:
 
-Scorciatoie: `Ctrl/⌘+1` … `Ctrl/⌘+8`.
+| Scheda | Scorciatoia | Scopo |
+| --- | --- | --- |
+| **Chat** | `Ctrl/⌘+1` | Generazione, riferimenti, card inline |
+| **Sprites** | `Ctrl/⌘+2` | Libreria, viewer, **Animate in chat** |
+| **References** | `Ctrl/⌘+3` | Immagini di riferimento da allegare alle chat |
+| **Animations** | `Ctrl/⌘+4` | Timeline, qualità, aligner, normalize, export |
+| **Rig** | `Ctrl/⌘+5` | Punti, ossa, IK, render deterministico |
+| **Sessions** | — | Cronologia di harden, motion batch e contract retry |
+| **Terrain** | `Ctrl/⌘+6` | Suddivisione ed esportazione degli atlas terreno |
+| **VFX** | `Ctrl/⌘+7` | Effetti procedurali e assistiti da AI |
+| **Sheets** | `Ctrl/⌘+8` | Sprite sheet + metadati |
+| **Packs** | `Ctrl/⌘+9` | Collezioni statiche coordinate |
+| **Playground** | — | Scala, movimento, offset frame |
+
+`Ctrl/⌘+N` apre una nuova chat.
 
 ---
 

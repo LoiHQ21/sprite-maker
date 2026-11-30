@@ -1,14 +1,14 @@
 <script lang="ts">
   import LogoMark from "$lib/components/LogoMark.svelte";
 
-  let { stage = "Avvio di Sprite Studio…" }: { stage?: string } = $props();
+  let { stage = "Starting Sprite Studio…" }: { stage?: string } = $props();
 </script>
 
 <div class="startup-splash" role="status" aria-live="polite" aria-busy="true">
   <div class="startup-card">
     <div class="startup-mark"><LogoMark size={34} /></div>
     <h1>Sprite Studio</h1>
-    <p class="startup-tagline">Ambiente locale per asset di gioco con AI</p>
+    <p class="startup-tagline">Local workspace for AI game assets</p>
     <div class="progress-track" aria-hidden="true"><span class="progress-bar"></span></div>
     <p class="startup-stage">{stage}</p>
   </div>

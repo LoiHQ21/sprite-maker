@@ -58,7 +58,7 @@
   async function finishImport() {
     const assetIds = extractedAssetIds.filter(id => selectedIds.has(id));
     if (!assetIds.length) {
-      onError("Seleziona almeno un frame da importare");
+      onError("Select at least one frame to import");
       return;
     }
     working = true;

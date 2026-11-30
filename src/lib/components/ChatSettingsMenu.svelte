@@ -11,7 +11,7 @@
 
   type SettingsTab = "provider" | "style" | "animation" | "generation";
 
-  let { conversationId, provider, availableProviders = [], imageProviders = [], workspaceStyle, conversationStyle, customStyles = [], animationMode, generationProfile, projectName, disabled = false, onProviderSwitch, onConversationStyle, onAnimationMode, onGenerationProfile }: {
+  let { conversationId, provider, availableProviders = [], imageProviders = [], workspaceStyle, conversationStyle, customStyles = [], animationMode, generationProfile, projectName, disabled = false, providerSwitchDisabled = disabled, onProviderSwitch, onConversationStyle, onAnimationMode, onGenerationProfile }: {
     conversationId: string;
     provider?: ProviderStatus;
     availableProviders?: ProviderStatus[];
@@ -23,6 +23,8 @@
     generationProfile: ChatGenerationProfile;
     projectName: string;
     disabled?: boolean;
+    /** Switching provider stays possible while the current one is not set up. */
+    providerSwitchDisabled?: boolean;
     onProviderSwitch: (providerId: string) => void | Promise<void>;
     onConversationStyle: (style: ConversationStyleId) => void | Promise<void>;
     onAnimationMode: (mode: AnimationPolishMode) => void | Promise<void>;
@@ -35,9 +37,9 @@
 
   const tabs: { id: SettingsTab; label: string }[] = [
     { id: "provider", label: "Provider" },
-    { id: "style", label: "Stile" },
-    { id: "animation", label: "Animazione" },
-    { id: "generation", label: "Generazione" },
+    { id: "style", label: "Style" },
+    { id: "animation", label: "Animation" },
+    { id: "generation", label: "Generation" },
   ];
 
   const effectiveStyle = $derived(stylePreset(conversationStyle === "inherit" ? workspaceStyle : conversationStyle, customStyles));
@@ -53,7 +55,7 @@
   });
 
   async function chooseProvider(providerId: string) {
-    if (disabled) return;
+    if (providerSwitchDisabled) return;
     await onProviderSwitch(providerId);
   }
 
@@ -85,7 +87,7 @@
 </script>
 
 <details class="chat-settings" bind:this={menu}>
-  <summary title="Impostazioni chat per questa conversazione">
+  <summary title="Chat settings for this conversation">
     <SlidersHorizontal size={13}/>
     <span>{provider?.name ?? "Provider"} · {effectiveStyle.name} · {qualityLabel} {generationProfile.width}×{generationProfile.height} · {animationLabel}</span>
     <small>{projectName}</small>
@@ -94,15 +96,15 @@
   <div class="popover">
     <div class="popover-heading">
       <div>
-        <strong>Impostazioni chat</strong>
-        <p>Solo per questa conversazione · {projectName}</p>
+        <strong>Chat settings</strong>
+        <p>This conversation only · {projectName}</p>
       </div>
-      <button type="button" class="help-button" onclick={() => showHelp = true} title="Spiegazione impostazioni generazione" aria-label="Spiegazione impostazioni generazione">
+      <button type="button" class="help-button" onclick={() => showHelp = true} title="Explain the generation settings" aria-label="Explain the generation settings">
         <CircleHelp size={15}/>
       </button>
     </div>
 
-    <div class="tabs" role="tablist" aria-label="Sezioni impostazioni chat">
+    <div class="tabs" role="tablist" aria-label="Chat settings sections">
       {#each tabs as tab}
         <button
           type="button"
@@ -118,19 +120,19 @@
 
     <div class="tab-panel">
       {#if activeTab === "provider"}
-        <p class="tab-hint">Cambia provider senza perdere la cronologia della chat.</p>
+        <p class="tab-hint">Switch provider without losing this chat's history.</p>
         <div class="provider-grid">
           {#each agentProviders as item}
-            <button class="provider-chip" class:active={item.id === provider?.id} disabled={disabled} onclick={() => chooseProvider(item.id)}>
+            <button class="provider-chip" class:active={item.id === provider?.id} disabled={providerSwitchDisabled} onclick={() => chooseProvider(item.id)}>
               <span class={`provider-mark compact ${item.id}`}><ProviderLogo providerId={item.id} label={item.name} size={16}/></span>
               <strong>{item.name}</strong>
-              <small>{item.status === "ready" ? "Pronto" : item.status === "detected" ? "Rilevato" : "Offline"}</small>
+              <small>{item.status === "ready" ? "Ready" : item.status === "detected" ? "Detected" : "Not set up"}</small>
               {#if item.id === provider?.id}<span class="chip-check"><Check size={12}/></span>{/if}
             </button>
           {/each}
         </div>
         <div class="fields two compact-fields">
-          <label>Modello
+          <label>Model
             <select value={generationProfile.model} onchange={(event) => chooseModel(event.currentTarget.value)} disabled={disabled || !provider?.modes.length}>
               {#if !provider?.modes.length}<option value="">Default provider</option>{/if}
               {#each provider?.modes ?? [] as mode}<option value={mode.id}>{mode.label}</option>{/each}
@@ -144,22 +146,22 @@
           </label>
         </div>
         {#if provider?.capabilities}
-          <div class="capabilities" aria-label="Capacità provider">
-            <span class:on={provider.capabilities.imageInput}>Immagini</span>
+          <div class="capabilities" aria-label="Provider capabilities">
+            <span class:on={provider.capabilities.imageInput}>Images</span>
             <span class:on={provider.capabilities.multipleImageInput}>Multi-ref</span>
-            <span class:on={provider.capabilities.structuredOutput}>Strutturato</span>
+            <span class:on={provider.capabilities.structuredOutput}>Structured</span>
             <span class:on={provider.capabilities.transparency}>Alpha</span>
             {#if provider.capabilities.imageInput}<small>Max {provider.capabilities.maximumReferenceImages} ref</small>{/if}
           </div>
         {/if}
       {:else if activeTab === "style"}
-        <p class="tab-hint">Sovrascrive lo stile del progetto solo in questa chat.</p>
+        <p class="tab-hint">Overrides the project style for this chat only.</p>
         <div class="style-block" class:locked={disabled} inert={disabled}>
           <StylePicker value={conversationStyle} {customStyles} allowInherit inheritedStyle={workspaceStyle} compact onChange={chooseStyle}/>
         </div>
       {:else if activeTab === "animation"}
-        <p class="tab-hint">Per <code>/animate</code> e richieste di movimento in questa chat.</p>
-        <div class="segmented animation-segmented" aria-label="Modalità animazione">
+        <p class="tab-hint">For <code>/animate</code> and motion requests in this chat.</p>
+        <div class="segmented animation-segmented" aria-label="Animation mode">
           {#each ANIMATION_POLISH_MODES as option}
             {@const Icon = animationIcon(option.id)}
             <button class:active={option.id === animationMode} disabled={disabled} title={option.label} onclick={() => chooseAnimationMode(option.id)}>
@@ -169,11 +171,11 @@
           {/each}
         </div>
         <div class="mode-card">
-          <strong>{selectedAnimation.label}{#if animationMode === "rig"} <em>Default</em>{/if}{#if animationMode === "full-redraw"} <em>Sperimentale</em>{/if}</strong>
+          <strong>{selectedAnimation.label}{#if animationMode === "rig"} <em>Default</em>{/if}{#if animationMode === "full-redraw"} <em>Experimental</em>{/if}</strong>
           <p>{selectedAnimation.description}</p>
         </div>
       {:else}
-        <p class="tab-hint">Qualità, canvas, frame e API immagini per questa chat.</p>
+        <p class="tab-hint">Quality, canvas, frames, and image API for this chat.</p>
         <GenerationProfileFields profile={generationProfile} {provider} {imageProviders} compact {disabled} onChange={onGenerationProfile}/>
       {/if}
     </div>
@@ -185,18 +187,18 @@
     <div class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="generation-help-title">
       <header>
         <div>
-          <strong id="generation-help-title">Impostazioni generazione</strong>
-          <p>Valori predefiniti solo per questa chat.</p>
+          <strong id="generation-help-title">Generation settings</strong>
+          <p>Defaults for this chat only.</p>
         </div>
-        <button onclick={() => showHelp = false} aria-label="Chiudi"><X size={15}/></button>
+        <button onclick={() => showHelp = false} aria-label="Close"><X size={15}/></button>
       </header>
       <dl>
-        <div><dt>Qualità e canvas</dt><dd>Low, Mid e High impostano dimensioni utili. Custom sblocca valori specifici.</dd></div>
-        <div><dt>Frame auto o fissi</dt><dd>Auto sceglie il conteggio migliore nel range. Fixed usa esattamente il numero impostato.</dd></div>
-        <div><dt>FPS</dt><dd>Frame al secondo in riproduzione.</dd></div>
-        <div><dt>Frame extra</dt><dd>Consente all'AI di usare più frame nel range per anticipazione e chiusura del loop.</dd></div>
-        <div><dt>Modello e reasoning</dt><dd>Dal provider connesso. Più reasoning può migliorare la pianificazione.</dd></div>
-        <div><dt>Capacità</dt><dd>Immagini, riferimenti multipli, output strutturato e trasparenza.</dd></div>
+        <div><dt>Quality and canvas</dt><dd>Low, Mid, and High set sensible sizes. Custom unlocks your own values.</dd></div>
+        <div><dt>Auto or fixed frames</dt><dd>Auto picks the best count within the range. Fixed uses exactly the number you set.</dd></div>
+        <div><dt>FPS</dt><dd>Frames per second during playback.</dd></div>
+        <div><dt>Extra frames</dt><dd>Lets the AI use more frames within the range for anticipation and closing the loop.</dd></div>
+        <div><dt>Model and reasoning</dt><dd>Reported by the connected provider. More reasoning can improve planning.</dd></div>
+        <div><dt>Capabilities</dt><dd>Images, multiple references, structured output, and transparency.</dd></div>
       </dl>
     </div>
   </div>

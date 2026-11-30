@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### First-run experience
+
+- The interface is now English throughout. Chat settings, startup messages, and scattered labels in the animation, rig, motion batch, video import, and export tools were Italian.
+- A new project-less start screen lists the two things needed before generating: a ready AI tool and a project folder.
+- When a chat's AI provider is not installed or signed in, the chat now says which one, shows the backend's setup instructions, links to provider settings, and offers another ready provider if there is one. Switching provider stays possible while the current one is not set up.
+- The in-app Guide opens in English, renders headings and quoted examples correctly, and its contents links jump to the right section.
+- README opens with a quick start that matches the current app; the tab, shortcut, generation profile, and slash command tables were corrected, and the user guides describe the current navigation.
+
 ### Animation
 
 - Fixed planted-contact two-bone IK so bent limb chains close onto the target instead of kicking away from it.

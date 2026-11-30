@@ -48,7 +48,7 @@
     <button disabled={loading} onclick={refresh}><RefreshCw size={12} />{loading ? "…" : "Refresh"}</button>
   </header>
   {#if !sessions.length}
-    <p class="empty">Nessuna sessione ancora. Harden, motion batch e contract retry creano voci qui.</p>
+    <p class="empty">No sessions yet. Harden, motion batch, and contract retry runs are listed here.</p>
   {:else}
     <div class="timeline">
       {#each sessions as session}
@@ -62,7 +62,7 @@
             {#if session.score !== undefined}<span class="score">{Math.round(session.score)}</span>{/if}
           </div>
           {#if session.animationId}
-            <button onclick={() => onOpenAnimation(session.animationId!)}>Apri</button>
+            <button onclick={() => onOpenAnimation(session.animationId!)}>Open</button>
           {/if}
         </article>
       {/each}

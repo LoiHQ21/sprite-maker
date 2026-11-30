@@ -25,13 +25,13 @@
 
   async function erase() {
     if (!strokes.length) {
-      onError("Disegna almeno un tratto con il brush sulla preview");
+      onError("Draw at least one brush stroke on the preview");
       return;
     }
     working = true;
     try {
       const result = await api.paintFrameAlpha({ assetId, strokes, mode: "erase" });
-      onNotice?.(`Gomma applicata — opachi rimasti: ${result.opaquePixelCount}`);
+      onNotice?.(`Eraser applied — opaque pixels left: ${result.opaquePixelCount}`);
       await onApplied();
     } catch (error) {
       onError(errorMessage(error));
@@ -43,13 +43,13 @@
   async function restoreLast() {
     const previous = versions.find((version) => version.selected === false) ?? versions[1];
     if (!previous) {
-      onError("Nessuna versione precedente da ripristinare");
+      onError("No earlier version to restore");
       return;
     }
     working = true;
     try {
       await api.restoreAssetVersion(assetId, previous.id);
-      onNotice?.("Versione precedente ripristinata");
+      onNotice?.("Earlier version restored");
       await onApplied();
     } catch (error) {
       onError(errorMessage(error));
@@ -60,8 +60,8 @@
 </script>
 
 <div class="cleanup-toolbar">
-  <button disabled={busy || working || !strokes.length} onclick={erase}><Eraser size={12} /> Applica gomma</button>
-  <button disabled={busy || working || versions.length < 2} onclick={restoreLast}><RotateCcw size={12} /> Ripristina versione</button>
+  <button disabled={busy || working || !strokes.length} onclick={erase}><Eraser size={12} /> Apply eraser</button>
+  <button disabled={busy || working || versions.length < 2} onclick={restoreLast}><RotateCcw size={12} /> Restore version</button>
 </div>
 
 <style>

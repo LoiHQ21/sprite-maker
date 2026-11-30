@@ -7,14 +7,14 @@
   const enabledSkills = $derived(skills.filter(skill => skill.enabled && skill.instructions.trim()));
   const label = $derived(
     enabledSkills.length === 1
-      ? "1 skill attiva"
-      : `${enabledSkills.length} skill attive`,
+      ? "1 active skill"
+      : `${enabledSkills.length} active skills`,
   );
   const tooltip = $derived(enabledSkills.map(skill => skill.name).join(", "));
 </script>
 
 {#if enabledSkills.length}
-  <div class="skills-context" title={`Incluse automaticamente nel contesto di generazione: ${tooltip}`}>
+  <div class="skills-context" title={`Included automatically in the generation context: ${tooltip}`}>
     <Blocks size={12}/>
     <span>{label}</span>
     <span class="skill-names">{enabledSkills.map(skill => skill.name).join(" · ")}</span>

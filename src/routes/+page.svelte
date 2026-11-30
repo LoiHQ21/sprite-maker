@@ -65,7 +65,7 @@
   } from "$lib/workspace-load";
 
   let loading = $state(true);
-  let bootStage = $state("Avvio di Sprite Studio…");
+  let bootStage = $state("Starting Sprite Studio…");
   let workspaces = $state<Workspace[]>([]);
   let workspace = $state<Workspace>();
   let worktrees = $state<Worktree[]>([]);
@@ -223,12 +223,12 @@
       .then(value => { providers = value; })
       .catch(error => notify(`Provider detection could not finish: ${errorMessage(error)}`, "error"));
     try {
-      bootStage="Caricamento impostazioni…";
+      bootStage="Loading settings…";
       const shell=await fetchInitialShell();
       customSkills=shell.customSkills;customArts=shell.customArts;defaultProvider=shell.defaultProvider;applyTheme(shell.theme);
       workspaces=shell.snapshot.workspaces;
       if(shell.recent){
-        bootStage="Apertura progetto…";
+        bootStage="Opening project…";
         await loadWorkspace(shell.recent,shell.snapshot,stage=>bootStage=stage);
       }
     } catch(error){notify(errorMessage(error),"error");}
@@ -755,9 +755,9 @@
         {#if activeTab==="guide"}<UserGuide/>
         {:else if activeTab==="skills"}<SkillsLibrary skills={customSkills} onChange={saveCustomSkills}/>
         {:else if activeTab==="arts"}<ArtsLibrary arts={customArts} selected={workspaceStyle} onChange={saveCustomArts} onSelect={changeWorkspaceStyle}/>
-        {:else if !workspace}<NoProjectView onAdd={()=>projectDialogOpen=true}/>
+        {:else if !workspace}<NoProjectView {providers} onAdd={()=>projectDialogOpen=true} onSettings={()=>settingsOpen=true}/>
         {:else if activeTab==="chat"}
-          {#key selectedConversation?.id}<ConversationView conversation={selectedConversation} {messages} provider={currentProvider} availableProviders={providers} {imageProviders} customStyles={customArts} runningRequestId={currentRequest?.id} generationStartedAt={currentRequest?.startedAt} generationRequest={currentRequest} activity={currentActivity} {selectedAsset} {assets} {animations} packs={visiblePacks} {references} {activeReferenceIds} {focusedReferenceId} draftPrompt={chatDraft} onDraftConsumed={()=>chatDraft=""} workspacePath={workspace.path} {workspaceStyle} {conversationStyle} animationMode={conversationAnimationMode} {generationProfile} onSend={send} onCancel={cancel} onClearAsset={()=>selectedAsset=undefined} onEditAsset={editAssetFromChat} onEditAnimation={editAnimationFromChat} onViewPack={openPackFromChat} onExportAsset={exportAssetFromChat} onExportAnimation={exportAnimationFromChat} onConversationStyle={changeConversationStyle} onAnimationMode={changeConversationAnimationMode} onGenerationProfile={changeGenerationProfile} onProviderSwitch={changeConversationProvider} onAttachReferencePaths={attachReferencePaths} onAttachReferenceFiles={attachReferenceFiles} onFocusReference={focusConversationReference} onRemoveReference={removeConversationReference} onLinkError={(message)=>notify(message,"error")} onRefinePrompt={refineChatPrompt} onCancelRefine={cancelRefinePrompt} onExportDebugLog={handleDebugLogExported} customSkills={customSkills} onOpenSkills={()=>selectPrimary("skills")}/>{/key}
+          {#key selectedConversation?.id}<ConversationView conversation={selectedConversation} {messages} provider={currentProvider} availableProviders={providers} {imageProviders} customStyles={customArts} runningRequestId={currentRequest?.id} generationStartedAt={currentRequest?.startedAt} generationRequest={currentRequest} activity={currentActivity} {selectedAsset} {assets} {animations} packs={visiblePacks} {references} {activeReferenceIds} {focusedReferenceId} draftPrompt={chatDraft} onDraftConsumed={()=>chatDraft=""} workspacePath={workspace.path} {workspaceStyle} {conversationStyle} animationMode={conversationAnimationMode} {generationProfile} onSend={send} onCancel={cancel} onClearAsset={()=>selectedAsset=undefined} onEditAsset={editAssetFromChat} onEditAnimation={editAnimationFromChat} onViewPack={openPackFromChat} onExportAsset={exportAssetFromChat} onExportAnimation={exportAnimationFromChat} onConversationStyle={changeConversationStyle} onAnimationMode={changeConversationAnimationMode} onGenerationProfile={changeGenerationProfile} onProviderSwitch={changeConversationProvider} onAttachReferencePaths={attachReferencePaths} onAttachReferenceFiles={attachReferenceFiles} onFocusReference={focusConversationReference} onRemoveReference={removeConversationReference} onLinkError={(message)=>notify(message,"error")} onRefinePrompt={refineChatPrompt} onCancelRefine={cancelRefinePrompt} onExportDebugLog={handleDebugLogExported} customSkills={customSkills} onOpenSkills={()=>selectPrimary("skills")} onOpenSettings={()=>settingsOpen=true}/>{/key}
         {:else}
           <div class="media-view"><MediaNavigation active={activeTab} counts={{sprites:spriteCount,references:references.length,animate:animations.length,rigs:rigs.length,packs:visiblePacks.length,sessions:sessionCount}} onSelect={selectTab}/><div class="media-content">
             {#if activeTab==="sprites"}<AssetBrowser workspaceId={workspace.id} worktreeId={selectedWorktree?.id} {assets} {animations} packs={visiblePacks} packId={packFilter} selectedAssetId={selectedAsset?.id} onAssets={(value)=>assets=value} onSelect={selectAsset} onOpen={openSpriteGroup} onPack={(value)=>packFilter=value} onLinked={async()=>{if(selectedWorktree)worktreeAssetIds=await api.listWorktreeAssetIds(selectedWorktree.id)}} onDeleted={assetDeleted} onError={(message)=>notify(message,"error")}/>

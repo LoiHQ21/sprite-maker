@@ -60,9 +60,9 @@
       <button class:active={activeCategory === category} onclick={() => onCategory(category)}>{category}</button>
     {/each}
   </div>
-  <input class="search" placeholder="Cerca motion…" value={search} oninput={(event) => onSearch(event.currentTarget.value)} />
-  <label class="check"><input type="checkbox" checked={onlyMissing} onchange={(event) => onOnlyMissing(event.currentTarget.checked)} /> Solo mancanti ({missingIds.length})</label>
-  <button class="link" type="button" disabled={!missingIds.length} onclick={onSelectAllMissing}>Seleziona tutti i mancanti</button>
+  <input class="search" placeholder="Search motions…" value={search} oninput={(event) => onSearch(event.currentTarget.value)} />
+  <label class="check"><input type="checkbox" checked={onlyMissing} onchange={(event) => onOnlyMissing(event.currentTarget.checked)} /> Missing only ({missingIds.length})</label>
+  <button class="link" type="button" disabled={!missingIds.length} onclick={onSelectAllMissing}>Select all missing</button>
   <div class="preset-grid">
     {#each filtered as preset}
       <label class="preset-check" class:missing={missingIds.includes(preset.id)}>
@@ -72,7 +72,7 @@
       </label>
     {/each}
   </div>
-  {#if needsConversation}<p class="warn">Motion senza facing canonico richiedono una conversazione chat per la generazione AI.</p>{/if}
+  {#if needsConversation}<p class="warn">Motions without a canonical facing need a chat conversation for AI generation.</p>{/if}
   <button class="wide" disabled={disabled || busy || active || !selectedIds.length} onclick={onQueue}>{active ? "Motion batch running…" : "Queue motion batch"}</button>
   {#if active && job}
     <article class="contract-job"><div><strong>{job.stage}</strong><span>{Math.round(job.progress * 100)}%</span></div><i><b style={`width:${job.progress * 100}%`}></b></i></article>

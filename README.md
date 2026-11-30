@@ -11,12 +11,73 @@
 </p>
 
 <p align="center">
-  <a href="docs/en/user-guide.md">English guide</a> · <a href="docs/it/guida-utente.md">Guida italiana</a> · <strong>in-app: sidebar → Guide</strong>
-</p>
-
-<p align="center">
   <img src="docs/media/sprite-studio-v0.2-showcase.gif" alt="Sprite Studio creating a rabbit hop, dragon flight, centipede crawl, and coordinated nature pack" width="800">
 </p>
+
+## What it is
+
+Sprite Studio is a desktop app. You describe a sprite, animation, or set of game assets in a chat, and it produces PNG files in a folder on your disk that you can inspect, fix, and export as sprite sheets.
+
+It does not include its own AI. It drives an AI command-line tool that you install and sign in to yourself, so you need one of those before the app can generate anything.
+
+## Quick start
+
+### 1. Install an AI tool
+
+Install and sign in to at least one of these:
+
+| Tool | Sign in with | Notes |
+| --- | --- | --- |
+| Codex CLI | `codex login` | Default for new chats |
+| Cursor CLI (`agent`) | `agent login` | Can be installed from **Settings → Providers**. Needs Cursor 2.4 or later for image generation |
+| Antigravity CLI (`agy`) | an interactive `agy` session | Can be installed from **Settings → Providers** |
+
+You also need **Python 3** on your `PATH`; the app uses it for its bundled sprite helper scripts and warns you when you open a project without it.
+
+### 2. Run the app
+
+This repository does not publish installers yet, so build it from source. You need [Bun](https://bun.sh/), stable [Rust](https://www.rust-lang.org/tools/install), and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your operating system.
+
+```bash
+bun install
+```
+
+```bash
+bun tauri dev
+```
+
+See [Build from source](#build-from-source) for installers, tests, and Windows notes.
+
+### 3. Make your first sprite
+
+1. On first launch the app shows a two-step checklist. If step 1 says no AI tool is ready, open **Settings → Providers**, finish the install or sign-in, and press **Detect again** until one shows **Ready**.
+2. Press **Add project** and choose a folder. Everything the app creates is stored there as ordinary files.
+3. In the chat, describe what you want, for example: `A 64×64 pixel-art forest ranger, idle pose, transparent background`.
+4. The result appears in the chat. Open **Media Gallery → Sprites** to inspect it at pixel scale.
+5. To animate it, send `/animate walk cycle` in the same chat, or open the sprite and press **Animate in chat**.
+6. Export from the chat card, or build a sheet in **Media Gallery → Sheets**.
+
+If the send button is greyed out, the chat's AI tool is not set up; the chat says which one and what to do.
+
+## Finding your way around
+
+The left sidebar holds **New Chat**, **Media Gallery**, **Guide**, **Skills**, **Arts**, your projects with their chats, and **Settings**. Everything except Chat lives under **Media Gallery**.
+
+| Tab | Shortcut | Use |
+| --- | --- | --- |
+| Chat | `Cmd/Ctrl+1` | Prompt, attach references, review progress, and play output inline |
+| Sprites | `Cmd/Ctrl+2` | Browse grouped assets, filter by category or pack, and open the sprite viewer |
+| References | `Cmd/Ctrl+3` | Manage the reference images you attach to chats |
+| Animations | `Cmd/Ctrl+4` | Play, scrub, retime, inspect, and repair loops |
+| Rig | `Cmd/Ctrl+5` | Place points and bones, review AI suggestions, keyframe poses, and render deterministically |
+| Sessions | — | History of harden, motion batch, and contract retry runs |
+| Terrain | `Cmd/Ctrl+6` | Slice and export terrain atlases |
+| VFX | `Cmd/Ctrl+7` | Procedural and AI-assisted effects |
+| Sheets | `Cmd/Ctrl+8` | Build sprite sheets and metadata |
+| Packs | `Cmd/Ctrl+9` | Review coordinated asset collections |
+| Playground | — | Test gameplay scale, movement, and animation |
+
+`Cmd/Ctrl+N` starts a new chat.
 
 ## Documentation
 
@@ -25,29 +86,18 @@
 | English | [docs/en/user-guide.md](docs/en/user-guide.md) |
 | Italiano | [docs/it/guida-utente.md](docs/it/guida-utente.md) |
 
-The same content ships inside the desktop app (**Guide** in the left sidebar, with EN/IT toggle). See [docs/README.md](docs/README.md) for the index.
+The same content ships inside the desktop app (**Guide** in the left sidebar, with an English/Italiano toggle). See [docs/README.md](docs/README.md) for the index.
 
 ### Prompt best practices (summary)
 
 1. **Name what matters** — subject, action, canvas size, transparent background, style, and frame policy (Auto unless you need an exact count).
 2. **One master, then motion** — approve a character master, promote it as anchor, then animate or import a strip.
-3. **Strip-first for locomotion** — one horizontal AI strip beats eight independent frames; split, normalize, and align in the Animate tab.
+3. **Strip-first for locomotion** — one horizontal AI strip beats eight independent frames; split, normalize, and align in the Animations tab.
 4. **Use references on purpose** — one identity reference; style refs for palette and lighting, not protected characters.
 5. **Default to native rig** — `/animate` with the rig renderer is deterministic and free per frame; opt into AI polish only when needed.
 6. **Pass the size contract** — normalize to anchor, nudge in the aligner, **Accept**, then export.
 
 Full workflows, MCP steps, and common mistakes are in the user guides above.
-
-### Best practice per i prompt (sintesi — IT)
-
-1. **Specifica ciò che conta** — soggetto, azione, dimensioni canvas, sfondo trasparente, stile e policy frame (Auto salvo conteggio esatto).
-2. **Prima il master, poi il movimento** — approva il master, promuovilo come anchor, poi anima o importa una strip.
-3. **Strip orizzontale per locomozione** — una strip AI batte otto frame indipendenti; split, normalize e align nella scheda Animate.
-4. **Riferimenti mirati** — un riferimento identità; stile per palette e luce, non personaggi protetti.
-5. **Rig nativo di default** — `/animate` con render Rust è deterministico; AI polish solo se serve.
-6. **Supera il size contract** — normalize, aligner, **Accept**, poi export.
-
-Guida completa: [docs/it/guida-utente.md](docs/it/guida-utente.md) · nell'app: sidebar → **Guide** → Italiano.
 
 ## From a prompt to a usable game asset
 
@@ -61,8 +111,8 @@ The project is open source, local first, and built with Tauri, Svelte, Rust, SQL
 
 1. **Generate in chat.** Use plain language or a slash command. Every chat keeps its own style, references, quality, dimensions, frame policy, FPS, model, and reasoning settings.
 2. **Review the real output.** Static images open in the full-size sprite viewer. Related animation frames appear as one playable sprite set instead of flooding the library.
-3. **Describe natural movement.** “Animate this” brings the source asset back to chat and asks how it should move, with suggestions based on visible anatomy.
-4. **Plan once, generate sequentially.** AI plans the complete motion, then generates one frame at a time using the source identity and neighboring accepted frames. The default 24–48 frame range favors smooth motion; users can lower it at any time.
+3. **Describe natural movement.** “Animate in chat” brings the source asset back to chat and asks how it should move, with suggestions based on visible anatomy.
+4. **Plan once, generate sequentially.** AI plans the complete motion, then generates one frame at a time using the source identity and neighboring accepted frames. Each quality profile sets a frame range (8–12 by default), up to 32 frames per animation.
 5. **Rig it with points when you want determinism.** The Rig editor places named joint points and capsule bones on any sprite — auto-placed from an anatomy template, suggested by the AI (`/rig` or “Ask AI”), or dragged by hand. The native Rust engine derives every bone's pixels from the capsules, solves planted contacts with two-bone IK, and renders byte-identical frames with no image generation at all.
 6. **Harden for production.** Promote a character anchor, normalize frames to the anchor contract, nudge alignment metadata, accept the animation, then export.
 7. **Test and export.** Scrub, retime, zoom, inspect warnings, test the loop in the playground, and export a PNG sheet plus metadata.
@@ -125,8 +175,8 @@ Terrain requests produce one large PNG atlas with compatible fills, edges, corne
 
 ## What works today
 
-- Project workspaces with **Character**, **Creature**, **Game Object**, **Environment**, **Tileset**, **UI**, and **VFX** worktrees
-- A chat-only sidebar with expandable worktrees, per-worktree conversations, immediate worktree switching, rename dialogs, hover-to-archive actions, and visible background activity
+- Project workspaces stored as ordinary folders, with one sidebar listing every project and its chats
+- Chat rename, archive, restore, and delete actions, with visible background activity
 - Concurrent generation across chats, so one job can keep running while the user works elsewhere
 - Markdown-rendered assistant messages and playable animation cards inside chat, with **Edit animation** and **Export** actions
 - Reference images from the file picker, clipboard paste, or drag-and-drop; each chat can focus, replace, remove, or clear its own source image
@@ -134,7 +184,7 @@ Terrain requests produce one large PNG atlas with compatible fills, edges, corne
 - Provider capability discovery, so unavailable models, reasoning levels, multi-image input, structured output, or transparency are not falsely offered
 - Dedicated harnesses for characters, creatures, game objects, animation, effects, terrain atlases, and asset packs
 - Built-in art directions for Pixel RPG, Graphic adventure, Cozy chibi, Limited palette, Isometric pixel, Painterly fantasy, Cel shaded, One-bit, Top-down adventure, SNES-era action RPG, Compact roguelike, Pixel platformer, NES 8-bit, Dark fantasy pixel, Paper cutout, Watercolor, Comic ink, Neon synth, Clay, and Voxel—with workspace and chat overrides
-- Full-size sprite viewer with zoom controls, pixel-perfect scaling, wheel zoom, metadata, reveal-on-disk, and **Animate this**
+- Full-size sprite viewer with zoom controls, pixel-perfect scaling, wheel zoom, metadata, reveal-on-disk, and **Animate in chat**
 - Grouped animation sets with frame-count badges, playable previews, a timeline editor, onion skinning, per-frame timing, templates, and non-destructive revisions
 - **Post-generation pipeline** — character anchors (`.sprite-studio/anchors/`), strip QC (`score_strip`), strip split, normalize-to-anchor, frame aligner with metadata offsets, size-contract gate, autonomous **`queue_contract_retry`** (poll `get_job` for `stage` / `metadataJson.attempts`), and review states (`draft` / `accepted`)
 - Rig-only, AI-polish, and experimental full-redraw finishing modes
@@ -156,9 +206,9 @@ Profiles are useful defaults, not hard limits. Every chat can switch to **Custom
 
 | Profile | Canvas | Frames | FPS | Good for |
 | --- | ---: | ---: | ---: | --- |
-| Low | 32×32 | Auto, 4–32 | 6 | Tiny props, rough ideas, and quick loops |
-| Mid | 64×64 | Auto, 4–32 | 8 | Most pixel-art characters and game objects |
-| High | 128×128 | Auto, 4–32 | 12 | Detailed characters and smoother motion |
+| Low | 64×64 | Auto, 6–8 | 8 | Small props, rough ideas, and quick loops |
+| Mid | 128×128 | Auto, 8–12 | 12 | Most characters and game objects |
+| High | 256×256 | Auto, 12–16 | 12 | Detailed characters and smoother motion |
 | Custom | 8–512 px | 1–32 | 1–60 | Project-specific pipelines |
 
 Automatic frame selection is the default. The AI recommends the smallest mechanically complete loop within the chosen range. Choose **Fixed** only when a production pipeline requires an exact count. The help button in the settings dialog explains every control.
@@ -168,6 +218,7 @@ Automatic frame selection is the default. The AI recommends the smallest mechani
 | Command | Purpose |
 | --- | --- |
 | `/animate` | Build a seamless animation from the current chat context and motion settings |
+| `/rig` | Ask the AI to place rig points and poses on a sprite, then review and render in the Rig tab |
 | `/sprite` | Generate one polished static sprite |
 | `/character` | Route the request through the ImageGen character harness |
 | `/effect` | Create an animated game effect |
@@ -191,30 +242,14 @@ Rig-only animation (the default for `/animate` and the Motion dialog) is orchest
 
 For polish modes that still use the agent, animation frames are generated individually in playback order, never as a pose sheet. Every call uses the exact identity reference and temporal neighbors; raw results are normalized back to the requested canvas, transparency, crisp palette, safe edge padding, and intended pose before entering the asset library.
 
-## Desktop workbench
-
-The left sidebar is reserved for worktrees and conversations. Creative tools stay open in persistent top-level tabs, so inspecting an asset never destroys chat context.
-
-| Tab | Shortcut | Use |
-| --- | --- | --- |
-| Chat | `Cmd/Ctrl+1` | Prompt, attach references, review progress, and play output inline |
-| Sprites | `Cmd/Ctrl+2` | Browse grouped assets, filter by category or pack, and open the sprite viewer |
-| References | `Cmd/Ctrl+3` | Manage chat-scoped source and style references |
-| Animate | `Cmd/Ctrl+4` | Play, scrub, retime, inspect, and repair loops |
-| Rig | `Cmd/Ctrl+5` | Place points and bones, review AI suggestions, keyframe poses, and render deterministically |
-| Sheets | `Cmd/Ctrl+6` | Build sprite sheets and metadata |
-| Packs | `Cmd/Ctrl+7` | Review coordinated asset collections |
-| Playground | `Cmd/Ctrl+8` | Test gameplay scale, movement, and animation |
-
-VFX worktrees add their effect tools without removing the rest of the workbench.
-
 ## Build from source
 
 ### Requirements
 
 - [Bun](https://bun.sh/)
 - Stable [Rust](https://www.rust-lang.org/tools/install)
-- The native prerequisites required by Tauri 2 for your desktop operating system
+- The native [prerequisites required by Tauri 2](https://tauri.app/start/prerequisites/) for your desktop operating system
+- Python 3 on your `PATH`
 - An installed Codex CLI, Cursor CLI (`agent`), or Antigravity CLI (`agy`) for live agent conversations and access to its reported models
 - Cursor 2.4 or later when using Cursor Image (native GenerateImage). Authenticate with `agent login` or `CURSOR_API_KEY`
 - Antigravity CLI when using Antigravity Image (native `generate_image`). Authenticate with an interactive `agy` session from Settings → Providers
