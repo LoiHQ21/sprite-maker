@@ -12,3 +12,5 @@ The user guides are available inside the desktop app: sidebar → **Guide**.
 [Usability notes](en/usability-notes.md) tracks what is hard to use, open and fixed (English only).
 
 [Engineering notes](en/engineering-notes.md) records technical findings, known bugs, the build setup, and upstream status (English only).
+
+[UI inventory](en/ui-inventory.md) shows every screen with a screenshot, its problems, and improvement ideas (English only).

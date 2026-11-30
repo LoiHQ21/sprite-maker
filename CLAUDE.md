@@ -7,6 +7,7 @@ Sprite Studio: a Tauri 2 desktop app (Svelte 5 frontend in `src/`, Rust backend 
 - `docs/en/usability-notes.md`: what users find hard to use, open and fixed. Add to it whenever something confusing comes up.
 - `docs/en/engineering-notes.md`: technical findings, known bugs, build and test setup, upstream status.
 - `docs/en/questions-and-answers.md`: checked answers about how the app behaves.
+- `docs/en/ui-inventory.md`: every screen with a screenshot (`docs/ui/`), its problems, and the UI improvement ideas under discussion.
 
 Keep these three files up to date as part of any change they cover.
 

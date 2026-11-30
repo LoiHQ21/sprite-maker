@@ -8,6 +8,9 @@ Related: [Q&A](questions-and-answers.md) answers questions about how the app beh
 
 | Problem | Where | Idea for a fix |
 | --- | --- | --- |
+| The **Import sprite strip** dialog is labelled "CONTRACT RETRY". | Animations → Align → Production → Import strip | Give it its own title. |
+| The **Animate** starter in an empty chat fills in `/animate …`, which fails because no sprite exists yet. | Empty chat | Make the starter create a character first, or open the Animate wizard. |
+| The Animations toolbar's **Align** button opens all four tool sections, and the quality button shows only a number. | Animations editor | Rename to "Tools"; label the score. |
 | **No direct way to ask for an animation the AI draws frame by frame.** It takes a hand-written `/sprite` strip prompt with the right total size, then Import strip through a file picker, which is buried under Animations → Align → Production. | Chat, Animations editor | Add a "Draw frames with AI" option (or `/strip` command) that requests the strip at the right size and imports it automatically. |
 | **Rig walks on a single image are unusable for humanoids.** The ranger test (30 November 2026): legs swung sideways like kicks, limbs stretched. Front-facing sprites can't walk with a 2D rig, and the single-image engine warps the picture instead of moving solid parts. | `/animate`, Rig tab | Warn when the sprite isn't side view (the facing check already exists); steer humanoids to the parts-sheet path. |
 | **The parts-sheet path, the one that works, is hidden.** It only happens when you describe a new humanoid and its motion in plain words, with no slash command and no sprite selected. | Chat | Add an explicit command or button, such as "Make a rig-ready character", and mention it in the Animate dialog. |
