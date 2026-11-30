@@ -171,7 +171,13 @@ From the ranger test on 30 November 2026 (an 8-frame walk and two rig screenshot
 
 1. Start a new chat, or clear the **Source** chip above the text box (its ×), so no sprite is selected.
 2. Make sure **Chat settings → Animation** is Rig.
-3. Describe a new character and its motion in plain words, without a slash command, for example: `create a forest ranger, side view, that walks`.
+3. Describe a new character and its motion in plain words, without a slash command, for example: `Create a 128×128 pixel-art forest adventurer character, side view facing right, walk cycle, transparent background`.
+   The message must contain all three of these, or the app quietly uses the single-image rig instead:
+   - a "make" word: create, generate, make, design, draw, or build;
+   - a motion word: walk, run, hop, idle, fly, crawl, loop, cycle, animate, or animation;
+   - a humanoid word from a fixed list, such as character, hero, adventurer, knight, warrior, archer, mage, or villager. **"Ranger" isn't on the list**; add "character" to be safe.
+
+   Avoid words that send the request to other instructions: creature or animal words (enemy, monster, bird, slime) and effect words (fire, magic, spell, slash). The parts sheet uses the chat's size from **Chat settings → Generation**, not a size written in the message.
 4. The AI draws the parts sheet, the app assembles the character and an exact skeleton, and then renders the walk. Later `/animate run`, `/animate attack` and so on reuse that skeleton; the AI only plans poses.
 
 Parts sheets are drawn **side view, facing right**.

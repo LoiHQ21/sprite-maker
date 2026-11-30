@@ -6,6 +6,47 @@ Last updated 30 November 2026, at version 0.3.3 on branch `claude/laughing-carso
 
 ---
 
+## Overall evaluation (30 November 2026)
+
+Written after the first review, the roadmap audit, the UI inventory, and one real animation test (the ranger walk, which failed). Revisit after the parts-sheet and AI-strip tests.
+
+**Bottom line:** strong engineering underneath, an unfinished product on top, and the headline feature, character animation, not yet proven.
+
+| Area | Verdict |
+| --- | --- |
+| Engineering core (backend, pipeline, tests) | Good |
+| Feature breadth | Good, but six features are blocked by the missing worktree button |
+| Still sprites, packs, effects, export | Probably useful today (lightly tested) |
+| Character animation, the headline feature | Not proven; failed the one real test |
+| Ease of use | Poor |
+| Code maintainability | Fair; the frontend is hard to work in |
+| Project health upstream | Abandoned |
+
+**Strengths**
+
+- A real, well-tested Rust core: 331 tests, 328 passing here (2 fail only because of the container, 1 is skipped by design). Frames are rendered deterministically and validated for sliding feet, size drift, static motion, and broken loops.
+- Everything on the G01–G29 roadmap is built; most of it is wired end to end.
+- Local-first and open: ordinary PNG files in the user's folder, the user's own AI subscription, MIT licence.
+- Thoughtful pipeline design: anchors, strip splitting, size contracts, a parts-based rig that avoids tearing, an MCP server.
+- Still sprites worked in testing (the 128×128 ranger).
+
+**Weaknesses**
+
+- The main promise failed in practice: the ranger walk was unusable (front-facing sprite, single-image rig, no warning).
+- Built for its author: jargon, hidden prerequisites, ten tabs and about thirty frame tools at once, six features permanently greyed out.
+- Poor reliability around the AI steps before this fork's fixes: vanishing errors, a dead retry, timeouts at Codex's default reasoning level. This suggests the AI paths were rarely exercised end to end.
+- Slow (minutes per AI step, five-minute cap), and every attempt uses the user's AI credits.
+- Depends on third-party command-line tools that change often.
+- Upstream is inactive, so this fork carries all maintenance.
+- Frontend code is dense: single-line components, almost all state in one 800-line file, no frontend tests in CI.
+
+**What decides whether it's worth continuing**
+
+1. The parts-sheet walk test (steps in the [Q&A](questions-and-answers.md), "What's the best way to use the rig?").
+2. The AI-strip test (`/sprite` strip plus Import strip, also in the Q&A).
+
+If either produces a walk usable in a game, the core works and the UI work in the [UI inventory](ui-inventory.md) is worth doing. If neither does, character animation is a research problem, and the app's value is as a still-sprite and pack generator with a good export pipeline. Until then, only the cheap UI fixes (about a day) are worth making; hold the Animate wizard.
+
 ## Status
 
 - **Fork:** `LoiHQ21/sprite-maker`, forked from `JohnKinyanjui/sprite-maker`.
