@@ -9,7 +9,7 @@ Sprite Studio: a Tauri 2 desktop app (Svelte 5 frontend in `src/`, Rust backend 
 - `docs/en/questions-and-answers.md`: checked answers about how the app behaves.
 - `docs/en/ui-inventory.md`: every screen with a screenshot (`docs/ui/`), its problems, and the UI improvement ideas under discussion.
 
-Keep these three files up to date as part of any change they cover.
+Keep these files up to date as part of any change they cover.
 
 ## Working rules
 
