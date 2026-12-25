@@ -20,3 +20,7 @@ Regenerate the media with:
 ```
 
 The supplied workspace must contain the exact named rig outputs and Green Grasslands pack assets referenced by the script. ImageMagick 7 is required.
+
+## Turntable
+
+`turntable.png` is a 1440 × 900 capture of the production frontend, showing the built-in robot rendered from its eight original views. The example project and chat use local fixture data.

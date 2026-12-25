@@ -18,6 +18,14 @@
   <img src="docs/media/sprite-studio-v0.2-showcase.gif" alt="Sprite Studio creating a rabbit hop, dragon flight, centipede crawl, and coordinated nature pack" width="800">
 </p>
 
+## Make an eight-direction walk offline
+
+Create or open a project, then choose **Home → Turntable → Walk → Render → 8 directions**. Choose **Save 8 animations** to edit Pip's walk in **Animate** and play it with WASD in **Playground**. Choose **Export sheet** for all eight directions in a PNG and JSON pair.
+
+[![Sprite Studio Turntable showing Pip and eight source drawings](docs/media/turntable.png)](docs/en/turntable.md)
+
+[Using your own drawings, camera controls, gear, export and limitations](docs/en/turntable.md)
+
 ## Documentation
 
 | Language | File |
@@ -126,7 +134,7 @@ Terrain requests produce one large PNG atlas with compatible fills, edges, corne
 ## What works today
 
 - Project workspaces with **Character**, **Creature**, **Game Object**, **Environment**, **Tileset**, **UI**, and **VFX** worktrees
-- A chat-only sidebar with expandable worktrees, per-worktree conversations, immediate worktree switching, rename dialogs, hover-to-archive actions, and visible background activity
+- A project Home screen, collapsible sidebar, searchable tool picker, collection switcher and chat history
 - Concurrent generation across chats, so one job can keep running while the user works elsewhere
 - Markdown-rendered assistant messages and playable animation cards inside chat, with **Edit animation** and **Export** actions
 - Reference images from the file picker, clipboard paste, or drag-and-drop; each chat can focus, replace, remove, or clear its own source image
@@ -193,20 +201,22 @@ For polish modes that still use the agent, animation frames are generated indivi
 
 ## Desktop workbench
 
-The left sidebar is reserved for worktrees and conversations. Creative tools stay open in persistent top-level tabs, so inspecting an asset never destroys chat context.
+The project button above the tools switches projects and collections (worktrees). **Chat history** reopens conversations. Use **More tools** for specialist tools, or **Cmd/Ctrl+K** to search across the studio.
 
-| Tab | Shortcut | Use |
+| Tool | Shortcut | Use |
 | --- | --- | --- |
-| Chat | `Cmd/Ctrl+1` | Prompt, attach references, review progress, and play output inline |
-| Sprites | `Cmd/Ctrl+2` | Browse grouped assets, filter by category or pack, and open the sprite viewer |
-| References | `Cmd/Ctrl+3` | Manage chat-scoped source and style references |
-| Animate | `Cmd/Ctrl+4` | Play, scrub, retime, inspect, and repair loops |
-| Rig | `Cmd/Ctrl+5` | Place points and bones, review AI suggestions, keyframe poses, and render deterministically |
-| Sheets | `Cmd/Ctrl+6` | Build sprite sheets and metadata |
-| Packs | `Cmd/Ctrl+7` | Review coordinated asset collections |
-| Playground | `Cmd/Ctrl+8` | Test gameplay scale, movement, and animation |
-
-VFX worktrees add their effect tools without removing the rest of the workbench.
+| Home | `Cmd/Ctrl+0` | Resume work, import artwork, or start a new creation |
+| Create | `Cmd/Ctrl+1` | Prepare a prompt, attach references and review results |
+| Sprites | `Cmd/Ctrl+2` | Browse assets and open a sprite in the viewer, rig or turntable |
+| Turntable | `Cmd/Ctrl+T` | Fit multiple views, pose, dress and render a character locally |
+| Rig | `Cmd/Ctrl+5` | Edit joints and poses for a single drawing |
+| Animate | `Cmd/Ctrl+4` | Play, retime, inspect and repair loops |
+| Playground | Sidebar | Test direction changes, scale, bounds and movement |
+| Sprite sheets | `Cmd/Ctrl+8` | Preview packed frames and build versioned exports |
+| References | `Cmd/Ctrl+3` | Manage source and style images |
+| Terrain | `Cmd/Ctrl+6` | Prepare tile sets |
+| Effects | `Cmd/Ctrl+7` | Build particle animations |
+| Packs | `Cmd/Ctrl+9` | Browse related assets |
 
 ## Build from source
 
@@ -220,6 +230,8 @@ VFX worktrees add their effect tools without removing the rest of the workbench.
 - Antigravity CLI when using Antigravity Image (native `generate_image`). Authenticate with an interactive `agy` session from Settings → Providers
 
 ### Run in development
+
+First prepare the FFmpeg sidecar for Tauri. On macOS or Linux run `bash scripts/fetch-ffmpeg.sh`. On Windows run `.\scripts\fetch-ffmpeg.ps1` in PowerShell. Turntable and local editing work without a connected AI provider.
 
 ```bash
 bun install

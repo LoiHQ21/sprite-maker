@@ -6,3 +6,5 @@
 | Italiano | [Guida utente](it/guida-utente.md) | [Riferimento MCP](it/riferimento-mcp.md) | [Confronto pipeline](it/pipeline-competitiva.md) | [Roadmap chiusura gap](it/roadmap-chiusura-gap.md) |
 
 The user guides are available inside the desktop app: sidebar → **Guide**.
+
+[Turntable walkthrough, technical notes and public references](en/turntable.md)

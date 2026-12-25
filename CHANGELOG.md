@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Studio and Turntable
+
+- Added a project Home screen, searchable navigation, a collection switcher, recent work, editable starter prompts and a grouped sprite browser.
+- Added a local Turntable with multi-view sprite and sheet import, a sample robot, camera and pose controls, equipment layers, source comparison, point tracking and diagnostic render passes.
+- Added one-view, orbit and eight-direction outputs as editable animation drafts or transparent PNG sheets with JSON metadata.
+- Reworked Create, Rig and Animate. Added a starter idle loop for new rigs, eight-direction playback in Playground and a live sheet layout preview.
+- Updated both in-app guides and fixed section navigation.
+
 ### Animation
 
 - Fixed planted-contact two-bone IK so bent limb chains close onto the target instead of kicking away from it.
