@@ -274,6 +274,8 @@ pub fn run() {
             packs::list_asset_packs,
             animations::list_animations,
             animations::save_animation,
+            animations::turntable::save_turntable,
+            animations::turntable::sheet::export_turntable_sheet,
             animations::delete_animation,
             animations::export_animation,
             animations::export_animation_preview,

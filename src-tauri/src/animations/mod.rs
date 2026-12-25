@@ -302,14 +302,34 @@ pub(crate) fn save_animation_inner(
         created_at: existing_created_at.unwrap_or_else(|| now.clone()),
         updated_at: now,
     };
-    let frames_json = serde_json::to_string(&animation.frames)
-        .map_err(|error| CommandError::new("serialization_error", error.to_string()))?;
     {
         let mut connection = state
             .db
             .lock()
             .map_err(|_| CommandError::new("database_locked", "Database lock was poisoned"))?;
         let transaction = connection.transaction()?;
+        write_animation_rows(&transaction, std::slice::from_ref(&animation))?;
+        transaction.commit()?;
+    }
+    let root = workspace_path(state, &animation.workspace_id)?;
+    let file = root
+        .join("animations")
+        .join(format!("{}.json", animation.id));
+    std::fs::write(
+        file,
+        serde_json::to_vec_pretty(&animation)
+            .map_err(|error| CommandError::new("serialization_error", error.to_string()))?,
+    )?;
+    Ok(animation)
+}
+
+pub(crate) fn write_animation_rows(
+    transaction: &rusqlite::Transaction<'_>,
+    animations: &[Animation],
+) -> CommandResult<()> {
+    for animation in animations {
+        let frames_json = serde_json::to_string(&animation.frames)
+            .map_err(|error| CommandError::new("serialization_error", error.to_string()))?;
         if let Some(worktree_id) = &animation.worktree_id {
             let valid: bool = transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM worktrees WHERE id = ?1 AND project_id = ?2)",
@@ -405,18 +425,8 @@ pub(crate) fn save_animation_inner(
                 )?;
             }
         }
-        transaction.commit()?;
     }
-    let root = workspace_path(state, &animation.workspace_id)?;
-    let file = root
-        .join("animations")
-        .join(format!("{}.json", animation.id));
-    std::fs::write(
-        file,
-        serde_json::to_vec_pretty(&animation)
-            .map_err(|error| CommandError::new("serialization_error", error.to_string()))?,
-    )?;
-    Ok(animation)
+    Ok(())
 }
 
 pub(crate) fn delete_animation_inner(id: &str, state: &AppState) -> CommandResult<()> {
@@ -540,6 +550,7 @@ pub fn delete_animation(id: String, state: State<'_, AppState>) -> CommandResult
 
 mod export;
 mod preview;
+pub(crate) mod turntable;
 pub(crate) mod export_metadata;
 #[cfg(test)]
 mod export_metadata_tests;

@@ -16,7 +16,7 @@ pub use removal::{
     __cmd__delete_asset, __cmd__get_asset_usage, __tauri_command_name_delete_asset,
     __tauri_command_name_get_asset_usage, delete_asset, get_asset_usage,
 };
-pub(crate) use inspect::{inspect, list_assets_inner, upsert};
+pub(crate) use inspect::{inspect, list_assets_inner, upsert, upsert_in_transaction};
 pub(crate) use pixel_normalize::{
     defringe, extract_palette, normalize_sprite_alpha, normalize_sprite_file, remove_orphan_pixels,
 };

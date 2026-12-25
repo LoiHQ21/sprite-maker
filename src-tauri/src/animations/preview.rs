@@ -31,44 +31,19 @@ pub(crate) fn export_animation_preview_inner(
         ));
     }
 
-    let (workspace_id, name, frame_count, frame_width, frame_height) = {
+    let (workspace_id, name): (String, String) = {
         let connection = state
             .db
             .lock()
             .map_err(|_| CommandError::new("database_locked", "Database lock was poisoned"))?;
-        let mut animation = connection
+        connection
             .query_row(
-                "SELECT id, workspace_id, worktree_id, name, fps, looping, frames_json, review_status, created_at, updated_at FROM animations WHERE id = ?1",
+                "SELECT workspace_id, name FROM animations WHERE id = ?1",
                 [&input.animation_id],
-                animation_row,
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
-            .ok_or_else(|| CommandError::new("animation_not_found", "Animation no longer exists"))?;
-        if animation.frames.is_empty() {
-            animation.frames =
-                load_animation_frames_from_table(&connection, &input.animation_id)?;
-        }
-        if animation.frames.is_empty() {
-            return Err(CommandError::new(
-                "empty_animation",
-                "Add at least one frame before exporting a preview",
-            ));
-        }
-        let mut frame_width = 0u32;
-        let mut frame_height = 0u32;
-        for frame in &animation.frames {
-            let asset = get_asset(state, &frame.asset_id)?;
-            let image = image::open(&asset.path)?.to_rgba8();
-            frame_width = frame_width.max(image.width());
-            frame_height = frame_height.max(image.height());
-        }
-        (
-            animation.workspace_id.clone(),
-            animation.name.clone(),
-            animation.frames.len() as u32,
-            frame_width,
-            frame_height,
-        )
+            .ok_or_else(|| CommandError::new("animation_not_found", "Animation no longer exists"))?
     };
 
     let workspace_root = workspace_path(state, &workspace_id)?;
@@ -87,14 +62,7 @@ pub(crate) fn export_animation_preview_inner(
         resolve_export_directory(&workspace_root, input.destination.as_deref())?;
     std::fs::create_dir_all(&output_directory)?;
     let gif_path = output_directory.join(format!("{slug}.gif"));
-    write_animation_gif(&input.animation_id, &gif_path, state)?;
-
-    Ok(ExportAnimationPreviewResult {
-        gif_path: gif_path.to_string_lossy().into_owned(),
-        frame_count,
-        width: frame_width,
-        height: frame_height,
-    })
+    write_animation_gif(&input.animation_id, &gif_path, state)
 }
 
 #[tauri::command]
@@ -109,7 +77,7 @@ pub(crate) fn write_animation_gif(
     animation_id: &str,
     gif_path: &Path,
     state: &AppState,
-) -> CommandResult<()> {
+) -> CommandResult<ExportAnimationPreviewResult> {
     let animation = {
         let connection = state
             .db
@@ -165,5 +133,10 @@ pub(crate) fn write_animation_gif(
         );
         encoder.encode_frame(gif_frame)?;
     }
-    Ok(())
+    Ok(ExportAnimationPreviewResult {
+        gif_path: gif_path.to_string_lossy().into_owned(),
+        frame_count: animation.frames.len() as u32,
+        width: frame_width,
+        height: frame_height,
+    })
 }

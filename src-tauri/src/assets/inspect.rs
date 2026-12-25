@@ -94,6 +94,17 @@ pub(crate) fn upsert(state: &AppState, asset: &Asset, change_kind: &str) -> Comm
         .lock()
         .map_err(|_| CommandError::new("database_locked", "Database lock was poisoned"))?;
     let transaction = connection.transaction()?;
+    upsert_in_transaction(&transaction, asset, change_kind, &hash)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+pub(crate) fn upsert_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    asset: &Asset,
+    change_kind: &str,
+    hash: &str,
+) -> CommandResult<()> {
     transaction.execute(
         r#"INSERT INTO assets(id, workspace_id, name, path, relative_path, category, format, width, height, file_size, has_alpha, created_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
@@ -143,7 +154,6 @@ pub(crate) fn upsert(state: &AppState, asset: &Asset, change_kind: &str) -> Comm
             )?;
         }
     }
-    transaction.commit()?;
     Ok(())
 }
 

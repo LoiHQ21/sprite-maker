@@ -1,6 +1,15 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Animation, AnimationDirectionMeta, AnimationFrameScoreReport, AnimationInput, AnimationTemplate, Asset, AssetPack, AssetVersion, BackgroundJob, BrushStamp, CharacterAnchor, CharacterAnchorSummary, CharacterProfile, CharacterContractReport, CharacterPackExportResult, CleanAlphaReport, ContractRetryResult, Conversation, DirectionSetResult, ExportAnimationPreviewResult, ExportResult, FacingCheckReport, FrameOptimizationResult, GenerationManifest, GenerationSession, HardenAnimationOptions, HardenAnimationReport, ImageProviderInput, InterpolateRigAnimationFramesResult, InterpolateRigFramesResult, ListMissingMotionsResult, Message, MirrorAnimationResult, MotionBatchResult, MotionPlan, MotionPresetCatalog, PaintFrameAlphaResult, ProductionScoreReport, ProceduralVfxInput, ProjectBackup, ProviderConnectionTest, ProviderInstallResult, ProviderRequestOptions, ProviderStatus, PythonRuntimeStatus, QualityReport, ReferenceCategory, ReferenceImage, RefineGenerationPromptInput, RegionMaskRect, RegionRegenResult, RigFitReport, RigInput, RigRenderResult, RigSuggestion, Rig, SharedPaletteReport, SidebarSnapshot, SizeContractReport, SplitStripResult, SpriteSheet, SpriteSheetInput, StripScoreReport, SubsampleVideoFramesResult, TemplateApplication, TerrainExportInput, TerrainExportResult, VfxEffect, Workspace, Worktree, WorktreeKind, WorkspaceRigSpec } from "$lib/types";
 
+export type TurntableInput = {
+  workspaceId: string;
+  worktreeId?: string;
+  name: string;
+  fps: number;
+  size: number;
+  clips: { suffix: string; frames: string[] }[];
+};
+
 export const api = {
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   loadSidebarState: (workspaceId?: string) => invoke<SidebarSnapshot>("load_sidebar_state", { workspaceId: workspaceId ?? null }),
@@ -72,6 +81,8 @@ export const api = {
   listConversationReferenceIds: (conversationId: string) => invoke<string[]>("list_conversation_reference_ids", { conversationId }),
   listAnimations: (workspaceId: string, worktreeId?: string) => invoke<Animation[]>("list_animations", { workspaceId, worktreeId: worktreeId ?? null }),
   saveAnimation: (input: AnimationInput) => invoke<Animation>("save_animation", { input }),
+  saveTurntable: (input: TurntableInput) => invoke<Animation[]>("save_turntable", { input }),
+  exportTurntableSheet: (input: TurntableInput) => invoke<ExportResult>("export_turntable_sheet", { input }),
   deleteAnimation: (id: string) => invoke<void>("delete_animation", { id }),
   exportAnimation: (id: string, destination?: string, format?: string) => invoke<ExportResult>("export_animation", { id, destination, format }),
   checkCharacterContract: (workspaceId: string, worktreeId: string, anchorSlug?: string) => invoke<CharacterContractReport>("check_character_contract", { workspaceId, worktreeId, anchorSlug }),
