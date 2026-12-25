@@ -116,7 +116,7 @@ async function decode(asset: Asset) {
 }
 
 /** Decode each source once, even for sheet cells and mirrored pairs. */
-export async function loadSources(slots: Slot[], assets: Asset[]): Promise<Sources> {
+export async function loadSources(slots: Slot[], assets: Asset[], allowOpaque = false): Promise<Sources> {
   const byId = new Map(assets.map(asset => [asset.id, asset]));
   const images = new Map<string, Promise<HTMLImageElement>>();
   return Promise.all(slots.map(async (slot, index) => {
@@ -139,7 +139,7 @@ export async function loadSources(slots: Slot[], assets: Asset[]): Promise<Sourc
       if (slot.mirror) ctx.setTransform(-1, 0, 0, 1, width, 0);
       ctx.drawImage(image, rect.x, rect.y, rect.width, rect.height, 0, 0, width, height);
       const { data } = ctx.getImageData(0, 0, width, height);
-      checkSilhouette(data);
+      if (!allowOpaque) checkSilhouette(data);
       return { width, height, data };
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);

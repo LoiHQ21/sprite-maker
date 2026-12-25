@@ -11,10 +11,12 @@
     onRotate: (yaw: number, tilt: number) => void; onMove: (yaw: number | null) => void; onPart: (part: number) => void;
   } = $props();
 
-  let preview: HTMLCanvasElement, overlay: HTMLCanvasElement;
+  let scene: HTMLDivElement, preview: HTMLCanvasElement, overlay: HTMLCanvasElement;
   let original = $state<HTMLCanvasElement>();
   let marker = $state(-1);
   let width = $state(0), height = $state(0);
+  let density = $state(1);
+  let offset = $state({ x: 0, y: 0 });
   let pos = $state({ x: .5, y: .5 });
   let grab: { x: number; y: number; yaw: number; tilt: number } | undefined;
   let hover = $state(-1);
@@ -23,7 +25,17 @@
   const rendered = $derived(drawFrame(model, frame, layers, outfit, pass, part));
   const nearest = $derived(model.views.reduce((best, v) =>
     Math.cos((frame.yaw - v.index * 45) * Math.PI / 180) > Math.cos((frame.yaw - best.index * 45) * Math.PI / 180) ? v : best));
-  const side = $derived(Math.floor(Math.min(height * .91, width * (compare ? .49 : .92)) * zoom * (field ? .38 : 1)));
+  // Each texel spans an integer number of physical pixels, even at noninteger
+  // desktop scale factors. Snap the origin too, including during field movement.
+  const desired = $derived(Math.min(height * .91, width * (compare ? .49 : .92)) * zoom * (field ? .38 : 1));
+  const magnification = $derived(Math.max(1, Math.round(desired * density / model.size)));
+  const side = $derived(model.size * magnification / density);
+  $effect(() => {
+    if (!width || !height || !density) return;
+    const { x, y } = scene.getBoundingClientRect();
+    offset = { x, y };
+  });
+  const origin = (center: number, start: number) => Math.round((center - side / 2 + start) * density) / density - start + "px";
   const floorY = $derived(project({ x: 0, y: model.bottom + 1, z: 0 }, rendered.cam, model.size).y / model.size);
   $effect(() => { putPixels(preview, rendered.pixels, model.size); });
   $effect(() => { drawOverlay(overlay, rendered, model.size, bones, marker); });
@@ -97,19 +109,22 @@
   });
 </script>
 
-<div class="scene" class:field bind:clientWidth={width} bind:clientHeight={height} style:--side={side + "px"}>
+<svelte:window bind:devicePixelRatio={density}/>
+<div class="scene" class:field bind:this={scene} bind:clientWidth={width} bind:clientHeight={height}
+  style:--side={side + "px"} style:--native={model.size + "px"} style:--scale={magnification / density}>
   <button class="orbit" aria-label="Rotate figure by dragging or using arrow keys" onpointerdown={down} onpointermove={move}
     onpointerup={up} onpointercancel={()=>grab=undefined} onlostpointercapture={()=>grab=undefined} onpointerleave={()=>hover=-1}
     onkeydown={event=>{ if (!field && ["ArrowLeft","ArrowRight"].includes(event.key)) onRotate(frame.yaw + (event.key === "ArrowRight" ? 15 : -15), frame.tilt); }}>
     {#if compare}
-      <span class="figure" style:left="25%">
+      <span class="figure" style:left={origin(width * .25, offset.x)} style:top={origin(height / 2, offset.y)}>
         <span class="platform" style:top="86%"></span>
         <canvas bind:this={original}></canvas>
       </span>
       <span class="caption" style:left="25%">Input · {directions[nearest.index]}</span>
       <span class="caption" style:left="75%">Reconstruction</span>
     {/if}
-    <span class="figure" style:left={(field ? pos.x * 100 : compare ? 75 : 50) + "%"} style:top={(field ? pos.y * 100 : 50) + "%"}>
+    <span class="figure" style:left={origin(width * (field ? pos.x : compare ? .75 : .5), offset.x)}
+      style:top={origin(height * (field ? pos.y : .5), offset.y)}>
       <span class="platform" style:top={floorY * 100 + "%"} style:height={(field ? 9 : 12 + Math.abs(frame.tilt) * .48) + "%"}>
         {#if !field}
           {#each directions as _, i}
@@ -143,9 +158,11 @@
   .field .orbit { cursor:default; }
   .orbit { background:transparent; border:0; padding:0; position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; user-select:none; color:inherit; }
   .orbit:active { cursor:grabbing; }
-  .figure { position:absolute; width:var(--side); height:var(--side); transform:translate(-50%,-50%); top:50%; pointer-events:none; }
+  .figure { position:absolute; width:var(--side); height:var(--side); pointer-events:none; }
   canvas { position:absolute; inset:0; width:100%; height:100%; }
-  canvas:first-of-type { image-rendering:pixelated; }
+  /* Keep native canvas dimensions in layout. Resizing the layout box rounds
+     fractional CSS widths before composition at e.g. 175% desktop scale. */
+  canvas:first-of-type { image-rendering:pixelated; width:var(--native); height:var(--native); transform-origin:0 0; transform:scale(var(--scale)); }
   .platform { position:absolute; left:50%; transform:translate(-50%, -50%); width:78%; height:15%; background:radial-gradient(ellipse,#11171c 0%, #323c43 42%,#3c464e 75%); border-radius:50%; border:1px solid #66757f; box-shadow:0 6px #1c2228,0 7px #444e55,0 16px 21px #0005; }
   .platform:after { content:""; position:absolute; inset:10%; border:1px solid #ffffff26; border-radius:50%; }
   i { position:absolute; width:1.6%; height:6%; background:#87949d; transform:translate(-50%,-50%); border-radius:1px; }

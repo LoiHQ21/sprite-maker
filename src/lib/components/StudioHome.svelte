@@ -34,7 +34,7 @@
           <div class="copy">
             <small>Turntable</small>
             <h2>See every angle</h2>
-            <p>Rotate, dress and animate a character. Try Pip or load your own sprite views.</p>
+            <p>Start with one image. Separate clothing and animate eight directions.</p>
             <button onclick={()=>onView("turntable")}>Open turntable <ArrowRight size={15}/></button>
           </div>
         </div>

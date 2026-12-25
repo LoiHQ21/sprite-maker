@@ -1,9 +1,11 @@
+import { paintStride } from "./stride";
+import type { Clothing } from "./fabric";
 import { camera, inks, project, sample, type Point, type Volume } from "./volume";
 import { pose, segmentAt, skin, type Fit, type Motion } from "./pose";
 
 export const passes = ["Color", "Sources", "Depth", "Normals", "Parts"] as const;
 export type Pass = typeof passes[number];
-export type Frame = { yaw: number; tilt: number; phase: number; motion: Motion; fit: Fit };
+export type Frame = { yaw: number; tilt: number; phase: number; motion: Motion; fit: Fit; clothing?: Clothing };
 const colors = inks.map(hex => [1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16)));
 
 export function voxelPoint(index: number, size: number): Point {
@@ -21,6 +23,7 @@ export function render(model: Volume, frame: Frame, pass: Pass = "Color", part =
   const depth = new Float32Array(size * size).fill(-Infinity);
   const surface = new Int32Array(size * size).fill(-1);
   const from = new Int8Array(size * size).fill(-1);
+  const samples = new Int32Array(size * size).fill(-1);
   const costs = views.map(v => 1 - (v.cam.c * cam.c + v.cam.s * cam.s));
   // Width of the projected voxel along each screen axis. Axis-aligned
   // drawings remain sharp while 45° views need a wider footprint.
@@ -83,6 +86,7 @@ export function render(model: Volume, frame: Frame, pass: Pass = "Color", part =
       if (cost >= score) continue;
       score = cost;
       from[dst] = view.index;
+      samples[dst] = src;
       if (pass === "Color") {
         const offset = src * 4;
         for (let j = 0; j < 4; j++) pixels[i + j] = view.pixels[offset + j];
@@ -108,11 +112,17 @@ export function render(model: Volume, frame: Frame, pass: Pass = "Color", part =
     const match = views.find((_, i) => costs[i] < 1e-10);
     if (match) {
       pixels.set(match.pixels);
+      samples.set(match.samples);
       for (let i = 0; i < from.length; i++) {
         from[i] = match.samples[i] < 0 ? -1 : match.index;
         if (from[i] >= 0 && pass === "Sources") pixels.set(colors[match.index], i * 4);
       }
     }
   }
-  return { pixels, surface, from, rig, cam };
+  if (pass === "Color" && !part && !frame.tilt && !model.tilt &&
+      (frame.motion === "Walk" || frame.motion === "Run" || frame.motion === "Idle")) {
+    const planes = views.find((_, i) => costs[i] < 1e-10)?.fabric?.planes;
+    if (planes) paintStride(planes, views[0], size, cam, rig, pixels, from, samples);
+  }
+  return { pixels, surface, from, samples, rig, cam };
 }

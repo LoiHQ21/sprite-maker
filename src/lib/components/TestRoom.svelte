@@ -31,6 +31,15 @@
   let speed = $state(130), scale = $state(2), zoom = $state(1);
   let backdrop = $state("Forest"), grid = $state(false), pivot = $state(false), bounds = $state(false);
   let viewportWidth = $state(0), viewportHeight = $state(0);
+  let density = $state(1);
+  let viewport = $state<HTMLDivElement>();
+  let offset = $state({ x: 0, y: 0 });
+  $effect(() => {
+    if (!viewport || !viewportWidth || !viewportHeight || !density) return;
+    const { x, y } = viewport.getBoundingClientRect();
+    offset = { x, y };
+  });
+  const snap = (px: number, start = 0) => Math.round((px + start) * density) / density - start;
   let x = $state(.5), y = $state(.61);
   let target = $state<{ x: number; y: number }>();
   let scene = $state<HTMLButtonElement>();
@@ -39,16 +48,39 @@
 
   // Positions are fractions of the whole room. At fit the room always occupies
   // the available space, with a consistent 360-unit vertical movement range.
-  const width = $derived(viewportWidth * zoom), height = $derived(viewportHeight * zoom);
+  const width = $derived(snap(viewportWidth * zoom)), height = $derived(snap(viewportHeight * zoom));
   const unit = $derived(height / 360);
-  // Even the largest imported frame fits at 6× scale when the room is at Fit.
-  const ratio = $derived(sprite ? Math.min(1, 60 / Math.max(sprite.width, sprite.height)) * scale * unit : 1);
+  // Keep the simulation continuous but display only whole device pixels.
+  // A frame larger than the room even at 1× must be reduced to fit.
+  const ratio = $derived.by(() => {
+    if (!sprite) return 1;
+    const fit = Math.floor(density * Math.min(width / sprite.width, height / sprite.height));
+    const desired = Math.min(1, 60 / Math.max(sprite.width, sprite.height)) * scale * unit;
+    return fit ? clamp(Math.round(desired * density), 1, fit) / density : desired;
+  });
   const w = $derived((sprite?.width ?? 0) * ratio), h = $derived((sprite?.height ?? 0) * ratio);
   const dx = $derived((frame?.offsetX ?? 0) * ratio), dy = $derived((frame?.offsetY ?? 0) * ratio);
   const clampX = (px: number) => clamp(px, w / 2 - dx, width - w / 2 - dx);
   const clampY = (py: number) => clamp(py, h - dy, height - dy);
   const left = $derived(clampX(x * width));
   const top = $derived(clampY(y * height));
+
+  // Draw the field to match this viewport rather than stretching a fixed
+  // landscape with a different aspect ratio.
+  function backdropCanvas(canvas: HTMLCanvasElement) {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      const pixel = Math.max(1, Math.round(height * density / 200)) / density;
+      canvas.width = Math.ceil(width / pixel);
+      canvas.height = Math.ceil(height / pixel);
+      canvas.style.width = canvas.width * pixel + "px";
+      canvas.style.height = canvas.height * pixel + "px";
+      drawClearing(canvas);
+    });
+    observer.observe(canvas.parentElement!);
+    return { destroy: () => observer.disconnect() };
+  }
 
   $effect(() => {
     if (!active || !playing || !clip || !frame || count <= 1) return;
@@ -141,6 +173,7 @@
   });
 </script>
 
+<svelte:window bind:devicePixelRatio={density}/>
 <section class="playground">
   <header>
     <h1>Playground</h1>
@@ -161,18 +194,18 @@
   {#if item && clip}
     <div class="workspace">
       <div class="stage">
-        <div class="viewport" bind:clientWidth={viewportWidth} bind:clientHeight={viewportHeight}>
+        <div class="viewport" bind:this={viewport} bind:clientWidth={viewportWidth} bind:clientHeight={viewportHeight}>
           <button class="scene" bind:this={scene} class:light={backdrop==="Light"} onclick={walkTo} aria-label="Click to move"
             style:width={width+"px"} style:height={height+"px"}
-            style:left={cameraOffset(width ? left/width : .5, viewportWidth, zoom)+"px"}
-            style:top={cameraOffset(height ? (top-h/2)/height : .5, viewportHeight, zoom)+"px"}>
-            {#if backdrop==="Forest"}<canvas width="320" height="200" use:drawClearing></canvas>{/if}
+            style:left={snap(cameraOffset(width ? left/width : .5, viewportWidth, zoom), offset.x)+"px"}
+            style:top={snap(cameraOffset(height ? (top-h/2)/height : .5, viewportHeight, zoom), offset.y)+"px"}>
+            {#if backdrop==="Forest"}<canvas use:backdropCanvas></canvas>{/if}
             {#if grid}<span class="grid" style:background-size={`${32*unit}px ${32*unit}px`}></span>{/if}
             {#if target}<span class="target" style:left={target.x*100+"%"} style:top={target.y*100+"%"}></span>{/if}
-            <span class="actor" style:left={left+"px"} style:top={top+"px"}>
+            <span class="actor" style:left={snap(left)+"px"} style:top={snap(top)+"px"}>
               {#if sprite}
-                <img src={assetUrl(sprite.path)} alt={sprite.name} class:bounds style:width={w+"px"} style:height={h+"px"}
-                  style:left={dx-w/2+"px"} style:top={dy-h+"px"} draggable="false"/>
+                <img src={assetUrl(sprite.path)} alt={sprite.name} class:bounds width={sprite.width} height={sprite.height} style:--scale={ratio}
+                  style:left={snap(dx-w/2)+"px"} style:top={snap(dy-h)+"px"} draggable="false"/>
               {:else}
                 <span class="missing">Missing frame {index+1}</span>
               {/if}
@@ -236,7 +269,7 @@
     </div>
   {:else}
     <div class="empty">
-      <canvas width="320" height="200" use:drawClearing></canvas>
+      <canvas use:backdropCanvas></canvas>
       <div class="card">
         <Gamepad2 size={30}/>
         <h2>Try your character in motion</h2>
@@ -271,9 +304,9 @@
   canvas, .grid { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated; }
   .grid { background-image:linear-gradient(var(--grid,#ffffff38) 1px,transparent 1px),linear-gradient(90deg,var(--grid,#ffffff38) 1px,transparent 1px) }
   .actor { position:absolute; width:0; height:0; color:#ffcc61 }
-  .actor img { position:absolute; image-rendering:pixelated; filter:drop-shadow(0 3px 1px #10243645) }
+  .actor img { position:absolute; image-rendering:pixelated; transform-origin:0 0; transform:scale(var(--scale)) }
   .actor :global(svg) { position:absolute; left:-9px; top:-9px; filter:drop-shadow(0 1px 1px #111) }
-  .bounds { outline:1px solid #63d8ff; box-shadow:0 0 0 2px #15455e }
+  .bounds { outline:calc(1px / var(--scale)) solid #63d8ff; box-shadow:0 0 0 calc(2px / var(--scale)) #15455e }
   .missing, .target { position:absolute; transform:translate(-50%,-50%); white-space:nowrap; background:var(--sidebar); padding:6px 8px; border-radius:6px }
   .target { border:2px solid #fff9; border-radius:50%; background:transparent }
   .transport { gap:12px; font-variant-numeric:tabular-nums; color:var(--muted) }

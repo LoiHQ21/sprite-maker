@@ -1,3 +1,4 @@
+import { detectGrid } from "./pixel-grid";
 import type { Asset } from "../types";
 import { transform, type Skeleton } from "./pose";
 import { emptySlots, loadSources, type Slot } from "./sources";
@@ -112,7 +113,7 @@ export function trimGear(image: Raster): Raster {
   }
   const w = right - left + 1, h = bottom - top + 1;
   if (w < 1 || h < 1) throw new Error("The selected piece is empty.");
-  const ratio = Math.min(1, 256 / Math.max(w, h));
+  const ratio = Math.min(1 / Math.max(1, detectGrid(image)), 256 / Math.max(w, h));
   const width = Math.max(1, Math.round(w * ratio)), height = Math.max(1, Math.round(h * ratio));
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -194,7 +195,7 @@ function nearestView(views: Sources, yaw: number) {
 }
 
 function stamp(pixels: Uint8ClampedArray, size: number, image: Raster, layer: Layer,
-  anchor: { x: number; y: number }, behind: boolean, angle: number) {
+  anchor: { x: number; y: number }, behind: boolean, angle: number, occluders?: Int8Array) {
   const scale = size * layer.scale / (100 * Math.max(image.width, image.height));
   const w = Math.max(1, Math.round(image.width * scale)), h = Math.max(1, Math.round(image.height * scale));
   const c = Math.cos(angle), s = Math.sin(angle);
@@ -211,20 +212,18 @@ function stamp(pixels: Uint8ClampedArray, size: number, image: Raster, layer: La
       if (column < 0 || column >= image.width || row < 0 || row >= image.height) continue;
       const src = (row * image.width + (layer.mirror ? image.width - 1 - column : column)) * 4;
       const dst = (y * size + x) * 4;
-      const a = image.data[src + 3] / 255, b = pixels[dst + 3] / 255;
-      if (!a || (behind && b === 1)) continue;
-      // Straight-alpha source-over or destination-over for rear pieces.
-      const gear = behind ? a * (1 - b) : a;
-      const body = behind ? b : b * (1 - a);
-      for (let c = 0; c < 3; c++)
-        pixels[dst + c] = (image.data[src + c] * gear + pixels[dst + c] * body) / (gear + body);
-      pixels[dst + 3] = 255 * (gear + body);
+      // One sample per logical pixel, including rotated clothing. Preserve
+      // occlusion when exporting the gear overlay without the body.
+      if (image.data[src + 3] < 128 ||
+        (behind && (pixels[dst + 3] || (occluders && occluders[dst / 4] >= 0)))) continue;
+      for (let c = 0; c < 3; c++) pixels[dst + c] = image.data[src + c];
+      pixels[dst + 3] = 255;
     }
   }
 }
 
 export function dress(pixels: Uint8ClampedArray, layers: LoadedLayer[], rig: Skeleton,
-  cam: Camera, size: number, yaw: number): void {
+  cam: Camera, size: number, yaw: number, occluders?: Int8Array): void {
   // Rear pieces go under the existing alpha, nearest first. Front pieces go
   // over it in reverse order. This also works on a transparent outfit pass.
   for (const rear of [true, false]) {
@@ -234,7 +233,7 @@ export function dress(pixels: Uint8ClampedArray, layers: LoadedLayer[], rig: Ske
       const { point, behind, bone } = attach(layer.anchor, rig, cam);
       if ((layer.depth === "auto" ? behind : layer.depth === "back") !== rear) continue;
       const view = nearestView(layer.sources, yaw);
-      if (view) stamp(pixels, size, view, layer, project(point, cam, size), rear, layer.follow ? swing(bone, cam) : 0);
+      if (view) stamp(pixels, size, view, layer, project(point, cam, size), rear, layer.follow ? swing(bone, cam) : 0, occluders);
     }
   }
 }

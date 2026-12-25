@@ -34,7 +34,17 @@ Use the sidebar or press `Ctrl+K` (`⌘K` on Mac) to search for any tool. Use `�
 
 Use `Ctrl+N` or `⌘N` for a new chat. **Chat history** reopens previous chats. To begin with an image you already have, choose **Home → Import artwork**.
 
-## Turntable with your artwork
+## Animate one front drawing
+
+1. Choose **Turntable → One image**. Import a front-facing PNG or WebP or pick an existing sprite. Use one upright character with separated arms and legs. A transparent or plain background works best.
+2. Check **True pixel grid** before editing the mask. **Auto** detects enlarged pixel blocks. Set **Source pixels** to 1× for original artwork or to the known enlargement if detection looks wrong. Choose **Original** under Palette to keep all colors. Smaller frames reduce detail. A larger canvas adds room around native pixels.
+3. Compare **Original**, **Mask** and **Suit**. The automatic mask estimates headwear, top, bottoms and boots from shape and color. Choose a category and paint with **Brush** or **Fill**. Right-click to erase. The neutral suit preserves the silhouette under hidden clothing.
+4. **Save 8 walks** creates eight editable clips at 12 poses and 12 fps. Test them with WASD in **Playground**. **Preview walk** opens the setup first so you can change motion, inspect the other angles and adjust the skeleton.
+5. In **Gear**, hide or recolor individual pieces. **Edit clothing mask** reopens the front drawing. Choose **Render → 8 directions → Export layers** for matching transparent PNGs and JSON files for the fitted body, each detected garment and any visible attachments. In the game, stack them in that order. **Export sheet** gives just the selected result.
+
+The seven missing views are local estimates. Check hair, emblems and equipment. In **Set views** keep your front drawing in **S**, add any known views and choose **Generate views**. Newly supplied angles replace the estimates and receive their own automatic masks. The editor changes the front mask and the angles derived from it. Keep your source images in the project. Use a new collection before starting a second character.
+
+## Turntable with multiple drawings
 
 1. Open **Set views**. Choose **Sprites** for individual transparent drawings, **Sheet** for a regular grid, or **Animation** for saved frames. **Prompt** prepares a draft for review in **Create**.
 2. Assign the same pose from at least two different axes, such as **Front (S)** and **Right (E)**. Front and back alone share one axis. For eight views, check the order `S, SE, E, NE, N, NW, W, SW`. Use **Swap**, **Flip**, or **Mirror missing** where appropriate, then **Use views**.

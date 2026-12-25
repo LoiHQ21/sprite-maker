@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### One-image animation
+
+- Added local eight-view synthesis from a front sprite and editable clothing masks with separate dyes, visibility and matching layer exports.
+- Added automatic source grid detection, opaque pixel sampling, palette controls and whole-pixel display scaling.
+- Added **Save 8 walks** with pose layers that keep hidden limbs available in the compass views.
+
 ### Studio and Turntable
 
 - Added a project Home screen, searchable navigation, a collection switcher, recent work, editable starter prompts and a grouped sprite browser.

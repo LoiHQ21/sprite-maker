@@ -6,14 +6,16 @@
   import { errorMessage, type Animation } from "$lib/types";
   import { encodeFrame, outputs, planClips, type Output } from "$lib/turntable/clips";
   import { drawFrame, putPixels, type Outfit } from "$lib/turntable/preview";
+  import { pieces } from "$lib/turntable/single";
+  import { garments } from "$lib/turntable/clothes";
   import { parts } from "$lib/turntable/pose";
   import { passes, type Frame, type Pass } from "$lib/turntable/render";
   import type { Volume } from "$lib/turntable/volume";
   import type { LoadedLayer } from "$lib/turntable/wardrobe";
 
-  let { workspaceId, worktreeId, name, model, frame, layers, outfit, initialPass, initialPart, fps, steps, stops, onClose, onSaved }: {
+  let { workspaceId, worktreeId, name, model, frame, layers, outfit, initialPass, initialPart, fps, steps, stops, autoSave = false, onClose, onSaved }: {
     workspaceId: string; worktreeId?: string; name: string; model: Volume; frame: Frame; layers: LoadedLayer[];
-    outfit: Outfit; initialPass: Pass; initialPart: number; fps: number; steps: number; stops: number;
+    autoSave?: boolean; outfit: Outfit; initialPass: Pass; initialPart: number; fps: number; steps: number; stops: number;
     onClose: () => void; onSaved: (clips: Animation[]) => Promise<void>;
   } = $props();
 
@@ -28,37 +30,61 @@
   const clips = $derived(planClips(frame, mode, count, steps));
   const columns = $derived(clips[0].frames.length);
   const total = $derived(columns * clips.length);
-  const canSave = $derived(!busy && !!label.trim() && !(part === 0 && pass === "Color" && outfit === "Gear" && !layers.length));
-  onMount(() => dialog.showModal());
+  let isolate = $state(0), exportedCount = $state(0);
+  const available = $derived(pieces(model.views));
+  const layer = $derived(pass === "Color" && !part ? isolate : 0);
+  const noGear = $derived(!layers.length && !(available & ~(frame.clothing?.hidden ?? 0)));
+  const canSave = $derived(!busy && !!label.trim() && !(part === 0 && pass === "Color" && outfit === "Gear" && !layer && noGear));
+  onMount(() => {
+    dialog.showModal();
+    if (autoSave) void save(false);
+  });
+
+  function raster(pose: Frame, selected = layer) {
+    if (selected === -1) return drawFrame(model, pose, [], "Body").pixels;
+    if (selected === -2) {
+      const clothing = { hidden: 30, dyes: [] };
+      return drawFrame(model, {...pose, clothing}, layers, "Gear").pixels;
+    }
+    if (!selected) return drawFrame(model, pose, layers, outfit, pass, part).pixels;
+    const clothing = { dyes: pose.clothing?.dyes ?? [], hidden: 30 & ~(1 << selected) };
+    return drawFrame(model, { ...pose, clothing }, [], "Gear").pixels;
+  }
 
   function thumbnail(canvas: HTMLCanvasElement, pose: Frame) {
-    $effect(() => { putPixels(canvas, drawFrame(model, pose, layers, outfit, pass, part).pixels, model.size); });
+    $effect(() => { putPixels(canvas, raster(pose), model.size); });
   }
-  async function save(sheet: boolean) {
+  async function save(sheet: boolean, separate = false) {
     if (!canSave) return;
     busy = true;
     error = saved = "";
-    percent = 0;
+    percent = exportedCount = 0;
     let done = 0;
+    const targets = separate
+      ? [-1, ...garments.map((_, i) => i).filter(i => available & (1 << i)), ...(layers.length ? [-2] : [])]
+      : [layer];
     try {
-      const encoded: { suffix: string; frames: string[] }[] = [];
-      for (const clip of clips) {
-        const frames: string[] = [];
-        for (const pose of clip.frames) {
-          const { pixels } = drawFrame(model, pose, layers, outfit, pass, part);
-          frames.push(encodeFrame(pixels));
-          percent = Math.round(++done / total * 100);
-          if (done % 4 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      for (const id of targets) {
+        const encoded: { suffix: string; frames: string[] }[] = [];
+        for (const clip of clips) {
+          const frames: string[] = [];
+          for (const pose of clip.frames) {
+            frames.push(encodeFrame(raster(pose, id)));
+            percent = Math.round(++done / (total * targets.length) * 100);
+            if (done % 4 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+          }
+          encoded.push({ suffix: clip.suffix, frames });
         }
-        encoded.push({ suffix: clip.suffix, frames });
-      }
-      const input = { workspaceId, worktreeId, name: label.trim(), fps, size: model.size, clips: encoded };
-      if (sheet) {
-        const exported = await api.exportTurntableSheet(input);
-        saved = exported.pngPath;
-      } else {
-        const animations = await api.saveTurntable(input);
-        await onSaved(animations);
+        const suffix = id === -1 ? "Body" : id === -2 ? "Attachments" : garments[id];
+        const name = id ? label.trim().slice(0, 80) + " " + suffix : label.trim();
+        const input = { workspaceId, worktreeId, name, fps, size: model.size, clips: encoded };
+        if (sheet) {
+          const exported = await api.exportTurntableSheet(input);
+          saved = exported.pngPath;
+          exportedCount++;
+        } else {
+          await onSaved(await api.saveTurntable(input));
+        }
       }
     } catch (e) { error = errorMessage(e); }
     finally { busy = false; }
@@ -83,6 +109,16 @@
       {#if mode==="Turn"}<label>Angles<select bind:value={count}>{#each [8,16,32,64] as n}<option value={n}>{n}</option>{/each}</select></label>{/if}
       <span>{model.size} × {model.size} px · {fps} fps · {total} frame{total===1?"":"s"}</span>
     </div>
+    {#if available && !part && pass === "Color"}
+      <label class="layer">Layer
+        <select aria-label="Layer" bind:value={isolate} onchange={()=>saved=""}>
+          <option value={0}>{outfit}</option>
+          {#each garments as garment, id}
+            {#if available & (1 << id)}<option value={id}>{garment} only</option>{/if}
+          {/each}
+        </select>
+      </label>
+    {/if}
     <div class="strip">
       {#key clips}
         {#each clips.length === 1 ? clips[0].frames.slice(0,8) : clips.map(c=>c.frames[0]) as pose}
@@ -90,14 +126,17 @@
         {/each}
       {/key}
     </div>
-    <p>{model.size * columns} × {model.size * clips.length} px sheet · {part ? parts[part] : pass === "Color" ? outfit : pass} · {clips.length === 8 ? "S, SE, E, NE, N, NW, W, SW" : "Left to right"}</p>
-    {#if !part && pass==="Color" && outfit==="Gear" && !layers.length}<p class="error">Add a visible item in Gear to render equipment.</p>{/if}
+    <p>{model.size * columns} × {model.size * clips.length} px sheet · {part ? parts[part] : pass === "Color" ? (layer ? garments[layer] : outfit) : pass} · {clips.length === 8 ? "S, SE, E, NE, N, NW, W, SW" : "Left to right"}</p>
+    {#if !part && pass==="Color" && outfit==="Gear" && !layer && noGear}<p class="error">Add a visible item in Gear to render equipment.</p>{/if}
     <p>Save editable drafts to Animate or write a transparent PNG and JSON to the project’s exports folder.</p>
   </fieldset>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if saved}<button class="saved" onclick={()=>revealItemInDir(saved).catch(e=>error=errorMessage(e))}><FolderOpen size={14}/> Show exported sheet</button>{/if}
+  {#if saved && !busy}<button class="saved" onclick={()=>revealItemInDir(saved).catch(e=>error=errorMessage(e))}><FolderOpen size={14}/> {exportedCount > 1 ? "Show " + exportedCount + " exported sheets" : "Show exported sheet"}</button>{/if}
   <footer>
     {#if busy}<span><LoaderCircle size={14}/> Rendering {percent}%</span>{/if}
+    {#if available && !part && pass === "Color" && !busy}
+      <button disabled={!canSave} title="One matching sheet per garment, plus body and visible attachments" onclick={()=>save(true,true)}>Export layers</button>
+    {/if}
     <button disabled={!canSave} onclick={()=>save(true)}><FileImage size={14}/> Export sheet</button>
     <button class="primary" disabled={!canSave} onclick={()=>save(false)}><Clapperboard size={14}/> Save {clips.length===1?"animation":"8 animations"}</button>
   </footer>
@@ -120,7 +159,8 @@
   .options { margin:14px 0; }
   .options button { flex-direction:column; align-items:start; gap:5px; }
   small,p,label,.bar { color:var(--muted); font-size:11px; }
-  .bar { flex-wrap:wrap; }
+  .bar,footer { flex-wrap:wrap; }
+  .layer { margin-top:10px; }
   .bar span { margin-left:auto; }
   .strip { margin-top:12px; background:var(--preview); border-radius:6px; padding:8px; gap:0; }
   canvas { width:12.5%; image-rendering:pixelated; }

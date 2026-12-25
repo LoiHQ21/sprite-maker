@@ -1,8 +1,12 @@
+import type { Fit } from "./pose";
+import { detectGrid } from "./pixel-grid";
+
 // x points right, y down, z toward the front drawing. Positive yaw turns S to E.
 export const directions = ["S", "SE", "E", "NE", "N", "NW", "W", "SW"];
 export const inks = ["#ff826d", "#ffb457", "#e7da67", "#89d669", "#40d7bd", "#63b7fa", "#a391ff", "#ef83cd"];
 export const sizes = [32, 48, 64, 96, 128];
-export type Raster = { width: number; height: number; data: Uint8ClampedArray };
+export type Fabric = { labels: Uint8Array; lining: Uint8ClampedArray; planes?: Int32Array[]; fit?: Fit };
+export type Raster = { width: number; height: number; data: Uint8ClampedArray; fabric?: Fabric };
 export type Sources = (Raster | null)[];
 export const radians = Math.PI / 180;
 export const wrap = (angle: number) => ((angle % 360) + 360) % 360;
@@ -30,7 +34,7 @@ function bounds(image: Raster) {
   let left = width, top = height, right = -1, bottom = -1;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      if (data[4 * (y * width + x) + 3] < 64) continue;
+      if (data[4 * (y * width + x) + 3] < 128) continue;
       left = Math.min(left, x);
       right = Math.max(right, x);
       top = Math.min(top, y);
@@ -42,7 +46,7 @@ function bounds(image: Raster) {
 }
 
 export type View = {
-  index: number; pixels: Uint8ClampedArray; cam: Camera;
+  index: number; fabric?: Fabric; pixels: Uint8ClampedArray; cam: Camera;
   depth: Float32Array; samples: Int32Array;
 };
 
@@ -51,27 +55,34 @@ export type View = {
 function register(sources: Sources, size: number, tilt: number): View[] {
   const boxes = sources.map(image => image && bounds(image));
   const ratio = Math.max(1, ...boxes.map(b => b ? b.w / b.h : 0));
-  const height = Math.round(size * .72 / ratio);
+  // Don't inflate native pixel clusters to a fractional multiple on a bigger canvas.
+  // Generated drawings already share a common registration, including asymmetries.
+  const native = sources.map((image, i) => !image || image.fabric ? Infinity
+    : Math.round(boxes[i]!.h / Math.max(1, detectGrid(image))));
+  const height = Math.min(Math.round(size * .72 / ratio), ...native);
   if (height < 4) throw new Error("Views are too wide. Check the number of sheet columns.");
   const views: View[] = [];
   sources.forEach((image, index) => {
     const b = boxes[index];
     if (!image || !b) return;
-    const w = Math.max(1, Math.round(height * b.w / b.h));
+    const aligned = image.fabric && image.width === size && image.height === size;
+    const h = aligned ? size : height;
+    const w = aligned ? size : Math.max(1, Math.round(h * b.w / b.h));
     const pixels = new Uint8ClampedArray(size * size * 4);
     const samples = new Int32Array(size * size).fill(-1);
-    for (let y = 0; y < height; y++) {
+    for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        const src = 4 * ((b.top + Math.floor((y + .5) * b.h / height)) * image.width
+        const src = aligned ? (y * size + x) * 4 : 4 * ((b.top + Math.floor((y + .5) * b.h / h)) * image.width
           + b.left + Math.floor((x + .5) * b.w / w));
-        if (image.data[src + 3] < 64) continue;
-        const dst = (y + Math.floor((size - height) / 2)) * size + x + Math.floor((size - w) / 2);
+        if (image.data[src + 3] < 128) continue;
+        const dst = (y + Math.floor((size - h) / 2)) * size + x + Math.floor((size - w) / 2);
         pixels.set(image.data.subarray(src, src + 4), dst * 4);
+        pixels[dst * 4 + 3] = 255;
         samples[dst] = dst;
       }
     }
     if (!samples.some(i => i >= 0)) throw new Error(`View ${directions[index]} lost all detail. Increase resolution.`);
-    views.push({ index, pixels, samples, depth: new Float32Array(size * size).fill(-Infinity), cam: camera(index * 45, tilt) });
+    views.push({ index, fabric: aligned ? image.fabric : undefined, pixels, samples, depth: new Float32Array(size * size).fill(-Infinity), cam: camera(index * 45, tilt) });
   });
   if (new Set(views.map(v => v.index % 4)).size < 2)
     throw new Error("Choose at least two views from different axes, such as front and right.");
@@ -140,6 +151,21 @@ export function reconstruct(sources: Sources, size: number, tilt: number): Volum
       if (slot < 0) continue;
       const { c, s, ct, st } = v.cam;
       v.depth[slot] = Math.max(v.depth[slot], (z * c - x * s) * ct - y * st);
+    }
+  }
+  // The single-image skeleton is registered to the original drawing.
+  // A narrow crest or outstretched hand can be absent from the carved hull.
+  const front = views[0];
+  if (front.fabric?.fit) {
+    top = size;
+    bottom = -1;
+    halfWidth.fill(0);
+    for (let p = 0; p < plane; p++) {
+      if (front.samples[p] < 0) continue;
+      const y = Math.floor(p / size);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      halfWidth[y] = Math.max(halfWidth[y], Math.abs(p % size - half));
     }
   }
   return { size, tilt, views, count, voxels: Uint32Array.from(shell), top: top - half, bottom: bottom - half, halfWidth };

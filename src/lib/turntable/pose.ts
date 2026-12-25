@@ -9,6 +9,8 @@ export const defaultFit: Fit = { neck: 38, hips: 69, shoulders: 65 };
 // Look for a neck between the crown and shoulders, and a second narrowing at
 // the hips. These are editable proportions, not a learned anatomy classifier.
 export function fitSkeleton(model: Volume): Fit {
+  const registered = model.views[0]?.fabric?.fit;
+  if (registered) return { ...registered };
   const h = Math.max(1, model.bottom - model.top);
   const widthAt = (percent: number) => model.halfWidth[Math.round(model.top + (model.size - 1) / 2 + h * percent / 100)];
   function narrow(center: number, range: number) {

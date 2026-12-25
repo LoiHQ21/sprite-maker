@@ -1,3 +1,4 @@
+import { shadeClothing } from "./fabric";
 import { project, type Volume } from "./volume";
 import { render, voxelPoint, type Frame, type Pass } from "./render";
 import { segmentAt, skin, transform } from "./pose";
@@ -6,9 +7,12 @@ import { dress, type LoadedLayer } from "./wardrobe";
 export type Outfit = "Dressed" | "Body" | "Gear";
 export function drawFrame(model: Volume, frame: Frame, layers: LoadedLayer[], outfit: Outfit, pass: Pass = "Color", part = 0) {
   const result = render(model, frame, pass, part);
-  if (pass === "Color" && !part && outfit !== "Body") {
-    if (outfit === "Gear") result.pixels.fill(0);
-    dress(result.pixels, layers, result.rig, result.cam, model.size, frame.yaw);
+  if (pass === "Color") {
+    if (model.views[0]?.fabric || outfit === "Gear")
+      shadeClothing(model, result.pixels, result.from, result.samples, frame.clothing, outfit);
+    if (!part && outfit !== "Body")
+      dress(result.pixels, layers, result.rig, result.cam, model.size, frame.yaw,
+        outfit === "Gear" ? result.from : undefined);
   }
   return result;
 }

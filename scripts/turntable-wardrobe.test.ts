@@ -98,7 +98,7 @@ describe("turntable wardrobe", () => {
     expect(paint([{ ...layer, follow: true }])).toEqual(paint([layer]));
   });
 
-  test("respects order, visibility and the body's existing partial alpha in both planes", () => {
+  test("respects layer order and snaps semi-transparent gear to a single solid pixel", () => {
     for (const depth of ["front", "back"] as const) {
       const upper = piece({ depth });
       const lower = piece({ depth, sources: [row(blue)] });
@@ -106,7 +106,8 @@ describe("turntable wardrobe", () => {
       expect(occupied(paint([{ ...upper, visible: false }, lower]))).toEqual([blue]);
     }
     const translucent = piece({ sources: [row([0, 0, 255, 128])] });
-    expect(occupied(paint([piece({ depth: "back" })], 0, paint([translucent])))).toEqual([[127, 0, 128, 255]]);
+    expect(occupied(paint([piece({ sources: [row([255,0,255,127])] })]))).toEqual([]);
+    expect(occupied(paint([piece({ depth: "back" })], 0, paint([translucent])))).toEqual([blue]);
   });
 
   test("auto hides a far hand but keeps the near hand visible", () => {

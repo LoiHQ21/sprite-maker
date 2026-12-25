@@ -18,6 +18,10 @@
   <img src="docs/media/sprite-studio-v0.2-showcase.gif" alt="Sprite Studio creating a rabbit hop, dragon flight, centipede crawl, and coordinated nature pack" width="800">
 </p>
 
+## From a single drawing to eight walks
+
+Open **Turntable → One image** and select a front-facing PNG or WebP. Check the clothing mask and the seven estimated views. **Save 8 walks** produces eight clips ready to test in Playground. For individual garment sheets, use **Preview walk → Gear** and **Render → Export layers**. [Pixel grid settings, motion and limitations](docs/en/turntable.md#animate-one-front-drawing).
+
 ## Make an eight-direction walk offline
 
 Create or open a project, then choose **Home → Turntable → Walk → Render → 8 directions**. Choose **Save 8 animations** to edit Pip's walk in **Animate** and play it with WASD in **Playground**. Choose **Export sheet** for all eight directions in a PNG and JSON pair.

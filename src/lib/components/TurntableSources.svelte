@@ -9,7 +9,7 @@
 
   let {
     workspaceId, worktreeId, assets, animations, slots, onApply, onClose, onImported, onPrompt,
-    title = "Set up source views", allowSingle = false,
+    onSingle, keepSingle = false, title = "Set up source views", allowSingle = false,
   }: {
     workspaceId: string;
     worktreeId?: string;
@@ -20,6 +20,7 @@
     onClose: () => void;
     onImported: (assets: Asset[]) => void;
     onPrompt?: (draft: string, columns: 4 | 8) => void;
+    onSingle?: (slots:Slot[])=>void; keepSingle?:boolean;
     title?: string;
     allowSingle?: boolean;
   } = $props();
@@ -58,6 +59,7 @@
   const count = $derived(draft.filter(Boolean).length);
   const current = $derived(draft[selected]);
   const mirrored = $derived(mirrorMissing(draft));
+  const solo = $derived(!!onSingle && !!draft[0] && (count===1 || keepSingle));
   const issue = $derived.by(() => {
     for (const slot of draft) {
       if (!slot) continue;
@@ -66,6 +68,7 @@
       try { cellBounds(asset.width, asset.height, slot); }
       catch (error) { return errorMessage(error); }
     }
+    if (solo) return "";
     if (allowSingle) return count ? "" : "Assign at least one view.";
     return hasDistinctAxes(draft) ? "" : "Choose two distinct angles, such as front and right.";
   });
@@ -123,7 +126,8 @@
     if (issue || !first) return;
     const matched = sets.find(set => set.slots.some(view => view?.assetId === first.assetId));
     const name = matched?.name ?? byId.get(first.assetId)?.name ?? "Turntable";
-    onApply($state.snapshot(draft), name);
+    if (solo) onSingle?.($state.snapshot(draft));
+    else onApply($state.snapshot(draft), name);
   }
 
   async function importImages() {
@@ -181,7 +185,7 @@
     <div>
       <p class="eyebrow">TURNTABLE</p>
       <h2 id="views-title">{title}</h2>
-      <p>Use the same pose in every view, with a transparent background.</p>
+      <p>{onSingle ? "Assign a front drawing to S for automatic angles, or add your own views." : "Use the same pose in every view, with a transparent background."}</p>
     </div>
     <button onclick={importImages} disabled={importing} title="Add PNG or WebP files to project assets">
       <Upload size={13}/>{importing ? "Importing…" : "Import images"}
@@ -312,7 +316,13 @@
   <footer>
     <p aria-live="polite" class:missing={problem}>{problem || issue || "Check the direction of each drawing before applying."}</p>
     <button disabled={importing} onclick={onClose}>Cancel</button>
-    <button disabled={importing || !!issue} class="apply" onclick={apply}><Check size={14}/>Use views</button>
+    {#if onSingle && draft[0] && count>1 && !keepSingle}
+      <button disabled={importing} onclick={()=>onSingle?.($state.snapshot(draft))}>Fill gaps &amp; separate</button>
+    {/if}
+    {#if solo && hasDistinctAxes(draft)}
+      <button disabled={importing || !!issue} onclick={()=>onApply($state.snapshot(draft),byId.get(draft[0]!.assetId)?.name??"Turntable")}>Only originals</button>
+    {/if}
+    <button disabled={importing || !!issue} class="apply" onclick={apply}><Check size={14}/>{solo ? "Generate views" : "Use views"}</button>
   </footer>
 </dialog>
 

@@ -10,6 +10,10 @@
   import { grids, guessGrid, sheetCells, directionalSets, emptySlots, singleImage, loadSources, type Slot } from "$lib/turntable/sources";
   import { isLayer, loadLayers, type Layer, type LoadedLayer } from "$lib/turntable/wardrobe";
   import { putPixels, type Outfit } from "$lib/turntable/preview";
+  import { cleanClothing, type Clothing } from "$lib/turntable/fabric";
+  import { pieces, type SingleSetup } from "$lib/turntable/single";
+  import { garments } from "$lib/turntable/clothes";
+  import OneImage from "./OneImage.svelte";
   import TurntableStage from "./TurntableStage.svelte";
   import TurntableSources from "./TurntableSources.svelte";
   import TurntableSave from "./TurntableSave.svelte";
@@ -24,6 +28,7 @@
 
   type Setup = {
     name: string; slots: Slot[]; layers: Layer[]; body: Body; fit: Fit | null;
+    single?: SingleSetup; clothing?: Clothing;
     size: number; sourceTilt: number; tilt: number; motion: Motion; steps: number; fps: number;
   };
   const key = $derived("turntable:v1:" + workspaceId + ":" + (worktreeId ?? "general"));
@@ -44,7 +49,10 @@
   let mode = $state<(typeof modes)[number]>("Stage");
   let outfit = $state<Outfit>("Dressed");
   let pass = $state<Pass>("Color"), part = $state(0), bones = $state(false);
-  let dialog = $state<"sources" | "save" | null>(null);
+  let dialog = $state<"sources" | "save" | "single" | null>(null);
+  let quickSave = $state(false);
+  const present = $derived(pieces(model?.views ?? []));
+  const editingCut = $derived(setup.single && JSON.stringify(sourceDraft?.[0]) === JSON.stringify(setup.slots[0]));
   let zoom = $state(1), yaw = $state(22.5), stops = $state(0);
   let spinning = $state(false), playing = $state(true), moving = $state(false);
   let index = $state(0), smooth = $state(false);
@@ -55,7 +63,7 @@
   const motion = $derived(field && moving ? "Walk" : setup.motion);
   const phase = $derived(motion === "Still" ? 0 : (smooth ? index : Math.floor(index)) / setup.steps);
   const frame = $derived<Frame>({ yaw: snap(yaw, stops), tilt: setup.tilt,
-    motion, phase, fit });
+    motion, phase, fit, clothing: setup.clothing });
   const status = $derived(issue || (outfit === "Body" ? "" : gearIssue));
 
   onMount(() => {
@@ -78,8 +86,9 @@
       if (Array.isArray(saved.slots) && saved.slots.length === 8 && Array.isArray(saved.layers) && saved.layers.every(isLayer) &&
           sizes.includes(saved.size) && motions.includes(saved.motion) && saved.body && saved.steps > 0 && saved.steps <= 16) {
         setup = saved;
+        if (saved.single) { stops = 8; yaw = 0; }
       }
-    }).catch(e => onError(errorMessage(e))).finally(() => { if (alive) { ready = true; if(sourceDraft)dialog="sources"; } });
+    }).catch(e => onError(errorMessage(e))).finally(() => { if (alive) { ready = true; if(sourceDraft) dialog = sourceDraft.filter(Boolean).length === 1 ? "single" : "sources"; } });
     return () => { alive = false; };
   });
 
@@ -100,18 +109,19 @@
     if (!ready) return;
     const slots = $state.snapshot(setup.slots);
     const body = $state.snapshot(setup.body);
+    const single = $state.snapshot(setup.single);
     const tilt = setup.sourceTilt, size = setup.size;
     const files = untrack(() => assets);
     let cancelled = false, worker: Worker | undefined;
     building = true;
     issue = "";
     function fail(message: string) {
-      if (!cancelled) { issue = message; building = false; model = undefined; }
+      if (!cancelled) { issue = message; quickSave = false; building = false; model = undefined; }
       worker?.terminate();
     }
     const timer = setTimeout(async () => {
       try {
-        const sources = slots.some(Boolean) ? await loadSources(slots, files) : mannequin(body);
+        const sources = slots.some(Boolean) ? await loadSources(slots, files, !!single) : mannequin(body);
         if (cancelled) return;
         worker = new Worker(new URL("../turntable/build.worker.ts", import.meta.url), { type: "module" });
         worker.onerror = e => fail(e.message || "Could not start the reconstruction worker.");
@@ -122,7 +132,7 @@
           building = false;
           worker?.terminate();
         };
-        worker.postMessage({ sources, size, tilt });
+        worker.postMessage({ sources, size, tilt, single });
       } catch (e) { fail(errorMessage(e)); }
     }, 85);
     return () => { cancelled = true; clearTimeout(timer); worker?.terminate(); };
@@ -155,13 +165,52 @@
     return () => cancelAnimationFrame(task);
   });
 
+  $effect(() => {
+    if (!quickSave || building || dressing || !model) return;
+    if (status) { quickSave = false; return; }
+    dialog = "save";
+  });
+
   function turn(angle: number, pitch = setup.tilt) {
     spinning = false; yaw = wrap(angle); setup.tilt = pitch;
   }
   function assign(slots: Slot[], name: string) {
+    setup.single = undefined; setup.clothing = undefined;
     sourceDraft = undefined; setup.slots = slots; setup.name = name; setup.sourceTilt = 0; setup.fit = null;
     pass = "Color"; outfit = "Dressed"; part = 0; dialog = null; turn(0, 0);
   }
+  function editSingle(next?: Slot[]) {
+    sourceDraft = next;
+    dialog = "single";
+  }
+
+  function applySingle(slots: Slot[], name: string, single: SingleSetup, quick: boolean) {
+    const same = setup.single && JSON.stringify(slots[0]) === JSON.stringify(setup.slots[0]);
+    if (!same) {
+      setup.fit = null;
+      setup.clothing = cleanClothing();
+      // Keep any hand-positioned attachments so switching characters is reversible.
+      setup.layers = setup.layers.map(layer => ({ ...layer, visible: false }));
+      setup.sourceTilt = 0;
+    }
+    setup.slots = slots;
+    setup.single = single;
+    setup.name = name;
+    setup.size = single.size;
+    if (!same || quick) {
+      setup.motion = "Walk";
+      setup.steps = setup.fps = 12;
+      setup.tilt = setup.sourceTilt;
+      turn(0);
+      index = 0; playing = true; stops = 8; mode = "Stage"; tab = "Motion";
+      bones = false; part = 0; pass = "Color"; outfit = "Dressed";
+    }
+    sourceDraft = undefined;
+    dialog = null;
+    building = true;
+    quickSave = quick;
+  }
+
   function step(delta: number) {
     playing = false;
     index = (Math.floor(index) + delta + setup.steps) % setup.steps;
@@ -178,8 +227,9 @@
 <section class="studio">
   <header>
     <Box size={17}/><h1>{setup.name}</h1>
-    <span class="meta">{sample ? "Sample" : "Custom"} · {model?.views.length ?? 0} views</span>
+    <span class="meta">{sample ? "Sample" : setup.single ? "True pixel" : "Custom"} · {model?.views.length ?? 0} views</span>
     <div class="spacer"></div>
+    <button class="one" disabled={!ready} onclick={()=>editSingle()}>One image</button>
     <button disabled={!ready} onclick={()=>dialog="sources"}><ImagePlus size={14}/> Set views</button>
     <button class="primary" disabled={!model || building || dressing || !!status} onclick={()=>dialog="save"}><Clapperboard size={14}/> Render</button>
   </header>
@@ -218,7 +268,7 @@
       </select>
     </div>
     <div class="strip">
-      <div class="strip-title"><b>Source views</b><span>{model ? model.count.toLocaleString()+" voxels" : ""}</span></div>
+      <div class="strip-title"><b>{setup.single ? "Eight directions" : "Source views"}</b><span>{setup.single ? setup.slots.filter(Boolean).length + " supplied · " + setup.slots.filter(s=>!s).length + " estimated · " + setup.size + " px" : model ? model.count.toLocaleString()+" voxels" : ""}</span></div>
       <div class="thumbs">
         {#key model}
           {#each directions as direction,i}
@@ -271,6 +321,7 @@
           {/each}
           <button onclick={()=>setup.body={...standardBody}}>Reset proportions</button>
         {:else}
+          {#if setup.single}<button class="edit" onclick={()=>editSingle(setup.slots)}>Edit front &amp; pixel grid</button>{/if}
           <label>Drawing tilt<span>{setup.sourceTilt}°</span><input type="range" min="0" max="45" bind:value={setup.sourceTilt}/></label>
           <p>Use 0° for level views. Increase for drawings seen from above.</p>
           <button onclick={()=>assign(emptySlots(),"Pip")}>Use sample robot</button>
@@ -290,22 +341,55 @@
         <div class="group snap">
           {#each outfits as item}<button class:chosen={outfit===item} onclick={()=>outfit=item}>{item}</button>{/each}
         </div>
+        {#if setup.single && setup.clothing}
+          <h2>Separated clothing</h2>
+          {#each garments as garment, id}
+            {#if id && (present & (1 << id))}
+              <div class="piece">
+                <label><input type="checkbox" checked={!(setup.clothing.hidden & (1<<id))}
+                  onchange={()=>{setup.clothing!.hidden ^= 1 << id; if(outfit==="Body")outfit="Dressed";}}/>{garment}</label>
+                <input type="color" aria-label={"Dye "+garment} title="Recolor fabric"
+                  value={setup.clothing.dyes[id] || "#74d9b6"}
+                  oninput={e=>{setup.clothing!.dyes[id]=e.currentTarget.value; if(outfit==="Body")outfit="Dressed";}}/>
+                <button class="icon" aria-label={"Reset "+garment+" dye"} disabled={!setup.clothing.dyes[id]}
+                  onclick={()=>setup.clothing!.dyes[id]=""}><RotateCcw size={12}/></button>
+              </div>
+            {/if}
+          {/each}
+          {#if !present}<p>No clothing detected. Paint a mask to separate a piece.</p>{/if}
+          <button class="edit" onclick={()=>editSingle(setup.slots)}>Edit clothing mask</button>
+          <p>Hide a piece to reveal the fitted suit. Use Render → Export layers for separate sheets.</p>
+          <h2>Attachments</h2>
+        {/if}
         <TurntableWardrobe bind:layers={setup.layers} {assets} {workspaceId} {worktreeId} {animations} {onImported}/>
       {/if}
     </div>
     <footer>
-      <label>Canvas<select bind:value={setup.size}>{#each sizes as n}<option value={n}>{n} × {n} px</option>{/each}</select></label>
+      {#if setup.single}
+        <button class="edit" onclick={()=>editSingle(setup.slots)}>True pixel · {setup.size} × {setup.size} px</button>
+      {:else}
+        <label>Canvas<select bind:value={setup.size}>{#each sizes as n}<option value={n}>{n} × {n} px</option>{/each}</select></label>
+      {/if}
     </footer>
   </aside>
 </section>
 
-{#if dialog==="sources"}
-  <TurntableSources {workspaceId} {worktreeId} {assets} {animations} slots={sourceDraft??setup.slots} onApply={assign} {onImported} {onPrompt} onClose={()=>{sourceDraft=undefined;dialog=null;}}/>
+{#if dialog==="single"}
+  <OneImage {workspaceId} {worktreeId} {assets} initial={sourceDraft} previous={editingCut ? setup.single : undefined}
+    {onImported} onApply={applySingle} onClose={()=>{sourceDraft=undefined;dialog=null;}}/>
+{:else if dialog==="sources"}
+  <TurntableSources {workspaceId} {worktreeId} {assets} {animations} slots={sourceDraft??setup.slots} onApply={assign} onSingle={editSingle} keepSingle={!!setup.single} {onImported} {onPrompt} onClose={()=>{sourceDraft=undefined;dialog=null;}}/>
 {:else if dialog==="save" && model}
-  <TurntableSave {workspaceId} {worktreeId} name={setup.name} {model} {frame} {layers} {outfit} initialPass={pass} initialPart={part} fps={setup.fps} steps={setup.steps} {stops} onClose={()=>dialog=null} {onSaved}/>
+  <TurntableSave {workspaceId} {worktreeId} name={setup.name} {model} {frame} {layers} {outfit} initialPass={pass} initialPart={part} fps={setup.fps} steps={setup.steps} {stops} autoSave={quickSave} onClose={()=>{quickSave=false;dialog=null;}} {onSaved}/>
 {/if}
 
 <style>
+  .one { color:var(--accent); background:var(--accent-dim); }
+  .edit { width:100%; }
+  .piece { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+  .piece label { flex:1; justify-content:flex-start; margin:0; color:var(--text); }
+  .piece input[type=color] { width:26px; height:22px; }
+  .piece .icon { height:18px; }
   .studio { width:100%; height:100%; display:grid; grid-template-rows:52px minmax(0,1fr); grid-template-columns:minmax(0,1fr) clamp(212px,20vw,260px); color:var(--text); font-size:12px; }
   header,.bar,.group,.playback,.strip-title,.row,label,nav,button,.issue { display:flex; align-items:center; gap:7px; }
   header { grid-column:1/-1; padding:0 16px; border-bottom:1px solid var(--border); }
@@ -362,6 +446,7 @@
     .thumbs button { height:61px; }
   }
   @media(max-width:1150px) {
+    .meta { display:none; }
     .playback,.bar { padding:0 7px; gap:3px; }
     .bar .group button { padding:0 7px; }
     .inspector { padding:12px; }

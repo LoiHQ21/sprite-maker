@@ -34,7 +34,17 @@ Usa la barra laterale o premi `Ctrl+K` (`⌘K` su Mac) per cercare uno strumento
 
 Premi `Ctrl+N` o `⌘N` per iniziare una chat. **Chat history** riapre quelle precedenti. Per partire da un'immagine sul disco scegli **Home → Import artwork**.
 
-## Turntable con i tuoi disegni
+## Anima un solo disegno frontale
+
+1. Apri **Turntable → One image** e importa un PNG o WebP frontale oppure seleziona uno sprite del progetto. Usa un personaggio in piedi con gli arti separati e uno sfondo trasparente o uniforme.
+2. In **True pixel grid** controlla la griglia prima di modificare la maschera. Se **Auto** sbaglia, scegli in **Source pixels** il fattore di ingrandimento dell'immagine o 1× per i pixel originali. Per mantenere i colori scegli **Palette → Original**. Un fotogramma più piccolo riduce il dettaglio. Uno più grande aggiunge margini.
+3. Confronta **Original**, **Mask** e **Suit**. Il programma stima copricapo, maglia, pantaloni e stivali. Scegli una categoria e correggi la maschera con **Brush** o **Fill**. Usa il tasto destro per cancellare. Sotto gli abiti appare una tuta neutra che conserva la sagoma.
+4. **Save 8 walks** crea otto clip modificabili con 12 pose a 12 fps. Provale in **Playground** con WASD. Se vuoi prima scegliere il movimento e regolare lo scheletro, usa **Preview walk**.
+5. In **Gear** puoi nascondere e ricolorare ogni capo o tornare a **Edit clothing mask**. **Render → 8 directions → Export layers** salva PNG trasparenti e JSON separati per corpo, capi e accessori visibili. Sovrapponili in questo ordine. **Export sheet** salva solo il risultato selezionato.
+
+Le sette viste mancanti sono stime locali. Controlla i dettagli nascosti. In **Set views** mantieni il disegno frontale in **S**, aggiungi altre viste e scegli **Generate views**. Le viste aggiunte sostituiscono le stime e hanno maschere automatiche proprie. La modifica della maschera frontale si applica anche alle viste derivate. Usa una nuova raccolta per il prossimo personaggio.
+
+## Turntable con più disegni
 
 1. Apri **Set views**. Scegli **Sprites** per disegni singoli con sfondo trasparente, **Sheet** per una griglia regolare o **Animation** per i fotogrammi salvati. **Prompt** prepara una richiesta da rivedere in **Create**.
 2. Assegna la stessa posa vista da almeno due assi diversi, ad esempio **Front (S)** e **Right (E)**. Davanti e dietro condividono lo stesso asse. Per otto viste verifica l'ordine `S, SE, E, NE, N, NW, W, SW`. Se necessario usa **Swap**, **Flip** o **Mirror missing**, poi **Use views**.
