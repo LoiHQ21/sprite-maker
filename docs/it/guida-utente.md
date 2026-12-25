@@ -42,7 +42,16 @@ Premi `Ctrl+N` o `⌘N` per iniziare una chat. **Chat history** riapre quelle pr
 4. **Save 8 walks** crea otto clip modificabili con 12 pose a 12 fps. Provale in **Playground** con WASD. Se vuoi prima scegliere il movimento e regolare lo scheletro, usa **Preview walk**.
 5. In **Gear** puoi nascondere e ricolorare ogni capo o tornare a **Edit clothing mask**. **Render → 8 directions → Export layers** salva PNG trasparenti e JSON separati per corpo, capi e accessori visibili. Sovrapponili in questo ordine. **Export sheet** salva solo il risultato selezionato.
 
-Le sette viste mancanti sono stime locali. Controlla i dettagli nascosti. In **Set views** mantieni il disegno frontale in **S**, aggiungi altre viste e scegli **Generate views**. Le viste aggiunte sostituiscono le stime e hanno maschere automatiche proprie. La modifica della maschera frontale si applica anche alle viste derivate. Usa una nuova raccolta per il prossimo personaggio.
+Le sette viste mancanti partono da stime locali. In **Set views** mantieni il disegno frontale in **S**, aggiungi eventuali altre viste e scegli **Generate views**. Seleziona una direzione per correggere la sua maschera. Usa una nuova raccolta per il prossimo personaggio.
+
+## Ricostruzione con IA
+
+1. In **Settings → Image generation → OpenAI Images** salva la tua chiave API. Il modello predefinito è `gpt-image-1.5`. Puoi anche usare un servizio HTTPS compatibile con `/images/edits` che restituisca un PNG in `data[0].b64_json`.
+2. In **Turntable → One image** verifica la griglia, poi scegli **AI refinement → Views + clothing**. Descrivi i dettagli nascosti, per esempio una borsa sul retro della cintura. Controlla il servizio e il numero di richieste prima di premere **Generate**. Ogni richiesta invia una tavola di otto viste e il testo al servizio scelto e può comportare costi. **Stop waiting** ignora la risposta e blocca le richieste successive. Il servizio potrebbe addebitare quelle già inviate.
+3. La prima richiesta ricostruisce le viste mancanti. La seconda identifica gli abiti sulle viste corrette. Il programma conserva i disegni forniti e riporta le viste generate alla griglia e alla tavolozza frontale. Verifica i dettagli inventati con **Original** e i bordi con **Mask** e **Suit**. Per riprovare una sola direzione selezionala e attiva **Only**. Le correzioni manuali sono protette fino a **Reset mask**.
+4. Per conservare il risultato scegli **Preview walk**, **Apply changes** o **Save 8 walks**. Le animazioni e l'esportazione funzionano in locale.
+
+Senza chiave API scegli **Use PNG files**. Usa **Export guide** per ottenere un PNG e un file di testo nella cartella `exports/`. Lavora in un editor di immagini mantenendo quattro colonne e due righe. Usa **Import views** per le viste, poi esporta la nuova guida **Clothing masks** e carica la maschera con **Import masks**. Ogni PNG può avere al massimo 2048 pixel per lato e 8 MiB.
 
 ## Turntable con più disegni
 

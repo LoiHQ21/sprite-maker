@@ -111,6 +111,6 @@ describe("single-image clothing masks", () => {
     const shoe = fillGarment(input,mask,here(15,35),0);
     expect(shoe[here(17,36)]).toBe(0);
     expect(shoe[here(23,36)]).toBe(4);
-    expect(fillGarment(input,mask,0,2)).toEqual(mask);
+    expect(fillGarment(input,mask,0,2)).toEqual(mask.slice());
   });
 });

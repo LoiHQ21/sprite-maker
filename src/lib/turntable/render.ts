@@ -119,10 +119,17 @@ export function render(model: Volume, frame: Frame, pass: Pass = "Color", part =
       }
     }
   }
-  if (pass === "Color" && !part && !frame.tilt && !model.tilt &&
+  if ((pass === "Color" || pass === "Sources") && !part && !frame.tilt && !model.tilt &&
       (frame.motion === "Walk" || frame.motion === "Run" || frame.motion === "Idle")) {
-    const planes = views.find((_, i) => costs[i] < 1e-10)?.fabric?.planes;
-    if (planes) paintStride(planes, views[0], size, cam, rig, pixels, from, samples);
+    const match = views.find((_, i) => costs[i] < 1e-10);
+    const planes = match?.fabric?.planes;
+    const custom = match?.fabric?.ownPlanes ? match : undefined;
+    if (planes && (pass === "Color" || custom)) {
+      paintStride(planes, views[0], size, cam, rig, pixels, from, samples, custom);
+      if (pass === "Sources") {
+        for (let p = 0; p < from.length; ++p) if (from[p] >= 0) pixels.set(colors[from[p]], p * 4);
+      }
+    }
   }
   return { pixels, surface, from, samples, rig, cam };
 }

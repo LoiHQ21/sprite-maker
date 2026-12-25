@@ -17,6 +17,7 @@ mod refine;
 mod repair_budget;
 mod run;
 mod stream;
+mod turntable_ai;
 
 pub use auth::{
     __cmd__authenticate_agent_provider, __cmd__install_agent_provider,
@@ -42,6 +43,12 @@ pub use run::{
     __cmd__cancel_provider_request, __cmd__start_provider_message,
     __tauri_command_name_cancel_provider_request, __tauri_command_name_start_provider_message,
     cancel_provider_request, start_provider_message,
+};
+
+pub use turntable_ai::{
+    __cmd__ai_turntable_edit, __cmd__export_turntable_guide,
+    __tauri_command_name_ai_turntable_edit, __tauri_command_name_export_turntable_guide,
+    ai_turntable_edit, export_turntable_guide,
 };
 
 pub(crate) use refine::RefineCancelEntry;

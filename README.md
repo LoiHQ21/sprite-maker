@@ -20,7 +20,7 @@
 
 ## From a single drawing to eight walks
 
-Open **Turntable → One image** and select a front-facing PNG or WebP. Check the clothing mask and the seven estimated views. **Save 8 walks** produces eight clips ready to test in Playground. For individual garment sheets, use **Preview walk → Gear** and **Render → Export layers**. [Pixel grid settings, motion and limitations](docs/en/turntable.md#animate-one-front-drawing).
+Open **Turntable → One image** and select a front-facing PNG or WebP. Check the grid and seven estimated views. Optional [AI refinement](docs/en/turntable.md#ai-refinement) reconstructs the missing angles and creates editable clothing masks while keeping your supplied drawings locked. **Save 8 walks** produces eight clips ready to test in Playground. For individual garment sheets, use **Preview walk → Gear** and **Render → Export layers**. [Pixel grid settings, motion and limitations](docs/en/turntable.md#animate-one-front-drawing).
 
 ## Make an eight-direction walk offline
 

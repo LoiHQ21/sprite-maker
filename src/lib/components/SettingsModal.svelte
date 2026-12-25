@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { X, Settings, Bot, Image, Palette, CheckCircle2, CircleSlash2, RefreshCw, Plus, Trash2, PlugZap, ShieldCheck, Terminal, ArrowRight, Download, LogIn, LoaderCircle } from "lucide-svelte";
   import { api } from "$lib/api";
   import type { ImageProviderInput, ProviderConnectionTest, ProviderStatus, PythonRuntimeStatus } from "$lib/types";
@@ -16,6 +16,8 @@
 
   let section = $state("providers");
   let editingProvider = $state<ImageProviderInput>();
+  let providerForm = $state<HTMLFormElement>();
+  let keyField = $state<HTMLInputElement>();
   let savingProvider = $state(false);
   let testingProvider = $state(false);
   let testResult = $state<{ kind: "success" | "error"; detail: string }>();
@@ -32,7 +34,21 @@
   const agents = $derived(providers.filter((item) => item.kind === "agent"));
   const nativeImageOrder = ["cursor-image", "imagegen", "antigravity-image"] as const;
   const nativeImageProviders = $derived(nativeImageOrder.map((id) => providers.find((item) => item.id === id)).filter((item): item is ProviderStatus => Boolean(item)));
-  const customProviders = $derived(providers.filter((item) => item.kind === "image" && item.configurable && item.id !== "midjourney"));
+  const customProviders = $derived(providers.filter((item) => item.kind === "image" && item.configurable && item.hasApiKey && item.id !== "midjourney"));
+
+  const savedProvider = $derived(customProviders.find((item) => item.id === editingProvider?.id.trim().toLowerCase()));
+  const keyHint = $derived(!savedProvider ? "Required"
+    : savedProvider.baseUrl?.replace(/\/+$/, "") === editingProvider?.baseUrl.trim().replace(/\/+$/, "")
+      ? "Saved — leave blank to keep existing key" : "Required for a new base URL");
+
+  // Reuse an existing official endpoint, even if it was added as a custom
+  // provider before the preset existed. A matching name alone is insufficient.
+  const openAIProviders = $derived(customProviders.filter((item) =>
+    item.providerType !== "grok" && /^https:\/\/api\.openai\.com\/v1(?:\/images\/(?:generations|edits)|\/models)?\/?$/i.test(item.baseUrl ?? "")
+  ));
+  const openAI = $derived(openAIProviders.find((item) => item.id === "openai-images")
+    ?? openAIProviders.find((item) => item.model === "gpt-image-1.5")
+    ?? openAIProviders[0]);
 
   function statusLabel(status: string) { return ({ ready: "Ready", detected: "Detected", needs_auth: "Sign in required", probe_failed: "Check failed", not_installed: "Not installed", needs_codex: "Needs Codex", needs_cursor: "Needs Cursor", needs_antigravity: "Needs Antigravity", unsupported: "Authorized gateway only", unavailable: "Needs setup" } as Record<string, string>)[status] ?? "Unavailable"; }
   function nativeImageTitle(id: string, name: string) { return id === "imagegen" ? "Codex ImageGen" : name; }
@@ -45,14 +61,25 @@
   function installableAgent(id: string) { return id === "cursor" || id === "antigravity"; }
   function installLabel(id: string) { return id === "cursor" ? "Install Cursor CLI" : "Install Antigravity CLI"; }
   function signInLabel(id: string) { return id === "cursor" ? "Sign in to Cursor" : "Sign in to Antigravity"; }
-  function editProvider(provider?: ProviderStatus, preset?: "grok" | "gemini" | "midjourney") {
+  async function editProvider(provider?: ProviderStatus, preset?: "openai" | "grok" | "gemini" | "midjourney") {
     testResult = undefined;
-    if (provider) editingProvider = { id: provider.id, name: provider.name, providerType: provider.id === "grok-image" ? "grok" : "openai-compatible", baseUrl: provider.baseUrl ?? "", apiKey: "", model: provider.model ?? "" };
+    if (provider) editingProvider = { id: provider.id, name: provider.name, providerType: provider.providerType ?? (provider.id === "grok-image" ? "grok" : "openai-compatible"), baseUrl: provider.baseUrl ?? "", apiKey: "", model: provider.model ?? "" };
+    else if (preset === "openai") {
+      const taken = customProviders.some((item) => item.id === "openai-images");
+      editingProvider = {
+        id: taken ? `openai-images-${Date.now().toString(36)}` : "openai-images",
+        name: "OpenAI Images", providerType: "openai-compatible", baseUrl: "https://api.openai.com/v1",
+        model: "gpt-image-1.5", apiKey: "",
+      };
+    }
     else if (preset === "grok") editingProvider = { id: "grok-image", name: "Grok Image", providerType: "grok", baseUrl: "https://api.x.ai/v1", apiKey: "", model: "grok-imagine-image-quality" };
     else if (preset === "gemini") editingProvider = { id: "gemini-image", name: "Gemini Image", providerType: "openai-compatible", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apiKey: "", model: "gemini-2.5-flash-image" };
     else if (preset === "midjourney") editingProvider = { id: "midjourney-gateway", name: "Midjourney", providerType: "openai-compatible", baseUrl: "https://", apiKey: "", model: "" };
     else editingProvider = { id: `custom-${Date.now().toString(36)}`, name: "", providerType: "openai-compatible", baseUrl: "https://", apiKey: "", model: "" };
     section = "image-providers";
+    await tick();
+    providerForm?.scrollIntoView({ block: "start" });
+    if (preset === "openai" && !provider?.hasApiKey) keyField?.focus({ preventScroll: true });
   }
   async function refresh() { refreshing = true; try { await onRefresh(); } finally { refreshing = false; } }
   async function installProvider(providerId: string) { installingProvider = providerId; try { await onInstallAgentProvider(providerId); } finally { installingProvider = null; } }
@@ -73,7 +100,37 @@
           <div class="section-label"><Terminal size={13}/><span>Agent CLIs</span></div>
           <div class="provider-grid">{#each agents as provider}<article class:chosen={defaultProvider === provider.id}><div class="provider-top"><div class="provider-icon"><Bot size={18}/></div><span class:ready={provider.status === "ready"} class:detected={provider.status === "detected"}>{#if provider.status === "ready"}<CheckCircle2 size={12}/>{:else}<CircleSlash2 size={12}/>{/if}{statusLabel(provider.status)}</span></div><h3>{provider.name}</h3><p>{provider.detail}</p>{#if provider.modes.length}<small>{provider.modes.length} model{provider.modes.length === 1 ? "" : "s"} reported by CLI</small>{/if}{#if provider.executable}<code title={provider.executable}>{provider.executable}</code>{/if}{#if installableAgent(provider.id) && provider.status === "not_installed"}<button class="install" disabled={installingProvider === provider.id || refreshing} onclick={() => installProvider(provider.id)}>{#if installingProvider === provider.id}<LoaderCircle size={13} class="spin"/>{:else}<Download size={13}/>{/if}{installingProvider === provider.id ? "Installing…" : installLabel(provider.id)}</button>{:else if installableAgent(provider.id) && provider.status === "needs_auth"}<button class="install" disabled={authenticatingProvider === provider.id || refreshing} onclick={() => authenticateProvider(provider.id)}>{#if authenticatingProvider === provider.id}<LoaderCircle size={13} class="spin"/>{:else}<LogIn size={13}/>{/if}{authenticatingProvider === provider.id ? "Opening sign-in…" : signInLabel(provider.id)}</button>{/if}<button class="choose" disabled={!(["ready", "detected"].includes(provider.status)) || defaultProvider === provider.id} onclick={() => onDefaultProvider(provider.id)}>{defaultProvider === provider.id ? "Default for new chats" : "Use for new chats"}</button></article>{/each}</div>
         {:else if section === "image-providers"}
-          <div class="heading"><div><span class="eyebrow">Image models</span><h2>Image generation</h2><p>Cursor Image, Codex ImageGen, and Antigravity Image follow the signed-in CLI and need no API key. Grok, Gemini, and authorized endpoints are configured below.</p></div><button class="secondary" onclick={() => editProvider()}><Plus size={13}/>Custom image API</button></div>
+          <div class="heading"><div><span class="eyebrow">Image models</span><h2>Image generation</h2><p>Use an image API for Turntable edits or chat. Signed-in CLI image tools are available in chat.</p></div><button class="secondary" onclick={() => editProvider()}><Plus size={13}/>Custom image API</button></div>
+          <div class="section-label"><PlugZap size={13}/><span>Image APIs</span></div>
+          <div class="image-provider-cards presets">
+            <button class="image-provider-card" onclick={() => editProvider(openAI, "openai")}>
+              <div class="provider-icon"><Image size={17}/></div>
+              <span><strong>OpenAI Images</strong><small>{openAI?.model || "gpt-image-1.5"} · Turntable edits and chat</small></span>
+              <ArrowRight size={15}/>
+            </button>
+            <button class="image-provider-card" onclick={() => editProvider(providers.find(item => item.id === "grok-image"), "grok")}><div class="provider-icon"><Image size={17}/></div><span><strong>Grok Image</strong><small>Use the xAI image API in chat</small></span><ArrowRight size={15}/></button>
+            <button class="image-provider-card" onclick={() => editProvider(providers.find(item => item.id === "gemini-image"), "gemini")}><div class="provider-icon"><Image size={17}/></div><span><strong>Gemini Image</strong><small>Gemini 2.5 Flash Image for chat</small></span><ArrowRight size={15}/></button>
+            <button class="image-provider-card" onclick={() => editProvider(providers.find(item => item.id === "midjourney-gateway"), "midjourney")}><div class="provider-icon"><Image size={17}/></div><span><strong>Midjourney gateway</strong><small>Requires an authorized endpoint</small></span><ArrowRight size={15}/></button>
+          </div>
+          <div class="section-label"><PlugZap size={13}/><span>Configured image APIs</span></div>
+          <div class="custom-layout">
+            <div class="saved-list">{#if !editingProvider && customProviders.length === 0}<div class="empty"><PlugZap size={22}/><strong>No image APIs configured</strong><p>Choose an image API above to get started.</p></div>{/if}{#each customProviders as provider}<button class="saved-provider" class:active={editingProvider?.id === provider.id} onclick={() => editProvider(provider)}><div class="provider-icon"><PlugZap size={16}/></div><span><strong>{provider.name}</strong><small>{provider.model || "Model not set"}</small></span><i class:ready={provider.status === "ready"}>{statusLabel(provider.status)}</i></button>{/each}
+              <div class="gateway-note">
+                <strong>Turntable edits</strong>
+                <p>Save your OpenAI API key here, then select the provider in Turntable. Each edit sends the guide PNG and prompt to the provider. API charges may apply.</p>
+                <p>Custom providers must accept multipart requests at /images/edits and return a base64 PNG.</p>
+                <strong>Chat images</strong>
+                <p>Choose the image API in a chat’s generation menu. It can differ from the chat provider.</p>
+              </div>
+            </div>
+            {#if editingProvider}
+              <form class="provider-form" bind:this={providerForm} onsubmit={(event) => { event.preventDefault(); saveProvider(); }}><div class="form-heading"><div><span class="eyebrow">Endpoint details</span><h3>{editingProvider.name || "New provider"}</h3></div><button type="button" class="icon-button" aria-label="Close provider editor" onclick={() => editingProvider = undefined}><X size={15}/></button></div>
+                <div class="form-grid"><label>Display name<input bind:value={editingProvider.name} placeholder="My image provider" autocomplete="off"/></label><label>Provider ID<input bind:value={editingProvider.id} placeholder="my-provider" disabled={providers.some((item) => item.kind === "image" && item.id === editingProvider?.id && item.hasApiKey)}/><small>Letters, numbers, dashes, or underscores.</small></label><label class="wide">Base URL<input bind:value={editingProvider.baseUrl} placeholder="https://api.example.com/v1" inputmode="url" autocomplete="url"/></label><label>Model ID<input bind:value={editingProvider.model} placeholder="image-model-id" autocomplete="off"/></label><label>Provider type<select bind:value={editingProvider.providerType}><option value="openai-compatible">OpenAI compatible</option><option value="grok">Grok Imagine</option></select></label><label class="wide">API key<input type="password" bind:this={keyField} bind:value={editingProvider.apiKey} placeholder={keyHint} autocomplete="new-password"/><small>Stored locally. Test connection checks API access without generating an image.</small></label></div>
+                {#if testResult}<div class="test-result" class:success={testResult.kind === "success"} class:error={testResult.kind === "error"}>{testResult.detail}</div>{/if}
+                <footer>{#if editingProvider.id !== "grok-image" && providers.some((item) => item.kind === "image" && item.id === editingProvider?.id && item.id !== "midjourney")}<button type="button" class="danger" onclick={() => removeProvider(editingProvider!.id)}><Trash2 size={13}/>Delete</button>{/if}<div><button type="button" class="secondary" disabled={testingProvider || savingProvider} onclick={testProvider}><PlugZap size={13}/>{testingProvider ? "Testing…" : "Test connection"}</button><button type="submit" class="primary" disabled={savingProvider || testingProvider}>{savingProvider ? "Saving…" : "Save provider"}</button></div></footer>
+              </form>
+            {:else}<div class="form-placeholder"><PlugZap size={24}/><strong>Select or add a provider</strong><p>Choose a preset above or edit a saved provider to manage your API key and model.</p></div>{/if}
+          </div>
           <div class="section-label"><Terminal size={13}/><span>CLI image models</span></div>
           <div class="image-provider-cards">
             {#each nativeImageProviders as provider}
@@ -84,23 +141,6 @@
                 <button class="choose" type="button" onclick={() => section = "providers"}>{provider.status === "ready" ? "View in Providers" : "Set up in Providers"}</button>
               </article>
             {/each}
-          </div>
-          <div class="section-label"><PlugZap size={13}/><span>Bring-your-own APIs</span></div>
-          <div class="image-provider-cards">
-            <button class="image-provider-card" onclick={() => editProvider(providers.find(item => item.id === "grok-image"), "grok")}><div class="provider-icon"><Image size={17}/></div><span><strong>Grok Image</strong><small>Native xAI image API · works with Grok, Gemini, Claude, or Codex chats</small></span><ArrowRight size={15}/></button>
-            <button class="image-provider-card" onclick={() => editProvider(providers.find(item => item.id === "gemini-image"), "gemini")}><div class="provider-icon"><Image size={17}/></div><span><strong>Gemini Image</strong><small>Native Gemini image API · model prefilled as Gemini 2.5 Flash Image</small></span><ArrowRight size={15}/></button>
-            <button class="image-provider-card" onclick={() => editProvider(undefined, "midjourney")}><div class="provider-icon"><Image size={17}/></div><span><strong>Midjourney gateway</strong><small>Only for an endpoint you are authorized to use; no web or Discord automation</small></span><ArrowRight size={15}/></button>
-          </div>
-          <div class="section-label"><PlugZap size={13}/><span>Configured image APIs</span></div>
-          <div class="custom-layout">
-            <div class="saved-list">{#if customProviders.length === 0}<div class="empty"><PlugZap size={22}/><strong>No image APIs configured</strong><p>Choose Grok, Gemini, or add an authorized compatible endpoint above.</p></div>{/if}{#each customProviders as provider}<button class="saved-provider" class:active={editingProvider?.id === provider.id} onclick={() => editProvider(provider)}><div class="provider-icon"><PlugZap size={16}/></div><span><strong>{provider.name}</strong><small>{provider.model || "Model not set"}</small></span><i class:ready={provider.status === "ready"}>{statusLabel(provider.status)}</i></button>{/each}<div class="gateway-note"><strong>How it works</strong><p>Choose an image API in the chat’s generation menu. The chat provider can be different from the image provider.</p></div></div>
-            {#if editingProvider}
-              <form class="provider-form" onsubmit={(event) => { event.preventDefault(); saveProvider(); }}><div class="form-heading"><div><span class="eyebrow">Endpoint details</span><h3>{editingProvider.name || "New provider"}</h3></div><button type="button" class="icon-button" aria-label="Close provider editor" onclick={() => editingProvider = undefined}><X size={15}/></button></div>
-                <div class="form-grid"><label>Display name<input bind:value={editingProvider.name} placeholder="My image provider" autocomplete="off"/></label><label>Provider ID<input bind:value={editingProvider.id} placeholder="my-provider" disabled={providers.some((item) => item.kind === "image" && item.id === editingProvider?.id && item.hasApiKey)}/><small>Letters, numbers, dashes, or underscores.</small></label><label class="wide">Base URL<input bind:value={editingProvider.baseUrl} placeholder="https://api.example.com/v1" inputmode="url" autocomplete="url"/></label><label>Model ID<input bind:value={editingProvider.model} placeholder="image-model-id" autocomplete="off"/></label><label>Provider type<select bind:value={editingProvider.providerType}><option value="openai-compatible">OpenAI compatible</option><option value="grok">Grok Imagine</option></select></label><label class="wide">API key<input type="password" bind:value={editingProvider.apiKey} placeholder={providers.find((item) => item.kind === "image" && item.id === editingProvider?.id)?.hasApiKey ? "Saved — leave blank to keep existing key" : "Required"} autocomplete="new-password"/><small>Stored locally. Test and error messages never include the key.</small></label></div>
-                {#if testResult}<div class="test-result" class:success={testResult.kind === "success"} class:error={testResult.kind === "error"}>{testResult.detail}</div>{/if}
-                <footer>{#if editingProvider.id !== "grok-image" && providers.some((item) => item.kind === "image" && item.id === editingProvider?.id && item.id !== "midjourney")}<button type="button" class="danger" onclick={() => removeProvider(editingProvider!.id)}><Trash2 size={13}/>Delete</button>{/if}<div><button type="button" class="secondary" disabled={testingProvider || savingProvider} onclick={testProvider}><PlugZap size={13}/>{testingProvider ? "Testing…" : "Test connection"}</button><button type="submit" class="primary" disabled={savingProvider || testingProvider}>{savingProvider ? "Saving…" : "Save provider"}</button></div></footer>
-              </form>
-            {:else}<div class="form-placeholder"><PlugZap size={24}/><strong>Select or add a provider</strong><p>The form includes only the fields needed by the supported image-generation contract.</p></div>{/if}
           </div>
         {:else if section === "generation"}
           <div class="heading"><div><span class="eyebrow">Visual direction</span><h2>Project art</h2><p>This becomes the default art direction for every chat in this project.</p></div></div><StylePicker value={workspaceStyle} {customStyles} onChange={(value) => { if (value !== "inherit") return onWorkspaceStyle(value); }}/><div class="note"><strong>Chats can override this default.</strong><p>Open the art control in a chat header to choose a direction for only that conversation.</p></div>
@@ -122,4 +162,20 @@
   .custom-layout{display:grid;grid-template-columns:235px minmax(0,1fr);min-height:435px;margin-top:18px;border:1px solid var(--border);border-radius:11px;overflow:hidden;background:var(--sidebar)}.saved-list{padding:9px;border-right:1px solid var(--border);background:#090b09}.saved-provider{width:100%;display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:9px;padding:9px;border:0;border-radius:7px;background:transparent;color:var(--text);text-align:left;cursor:pointer}.saved-provider:hover,.saved-provider.active{background:var(--selected)}.saved-provider .provider-icon{width:32px;height:32px}.saved-provider strong,.saved-provider small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.saved-provider strong{font-size:10px}.saved-provider small{margin-top:4px;font-size:9px;color:var(--faint)}.saved-provider i{font-size:8px;font-style:normal;color:var(--faint)}.saved-provider i.ready{color:#8eb57a}.empty{padding:28px 12px;text-align:center;color:var(--faint)}.empty strong{display:block;margin-top:10px;font-size:11px;color:var(--muted)}.empty p{font-size:9px;line-height:1.5}.gateway-note{margin:16px 4px 4px;padding:11px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}.gateway-note strong{font-size:10px}.gateway-note p{margin:5px 0 9px;font-size:9px;line-height:1.5;color:var(--faint)}
   .provider-form{padding:25px 27px}.form-heading{display:flex;align-items:flex-start;justify-content:space-between}.form-heading h3{font-size:17px}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px 12px;margin-top:22px}.form-grid label{font-size:10px;color:var(--muted)}.form-grid label.wide{grid-column:1/-1}.form-grid input,.form-grid select{width:100%;height:36px;display:block;margin-top:6px;padding:0 10px;border:1px solid var(--border-strong);border-radius:7px;outline:0;background:var(--bg);color:var(--text);font:inherit;font-size:11px}.form-grid input:focus,.form-grid select:focus{border-color:var(--accent);box-shadow:0 0 0 3px #a7b66612}.form-grid input:disabled{opacity:.6}.form-grid small{display:block;margin-top:5px;font-size:8px;line-height:1.4;color:var(--faint)}.provider-form footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}.provider-form footer>div{display:flex;gap:7px;margin-left:auto}.danger{height:32px;display:flex;align-items:center;gap:6px;padding:0 9px;border:1px solid #6f4141;border-radius:7px;background:transparent;color:#cf7a75;font:inherit;font-size:10px;cursor:pointer}.test-result{margin-top:13px;padding:9px 10px;border:1px solid var(--border);border-radius:6px;font-size:10px;line-height:1.45;color:var(--muted)}.test-result.success{border-color:#597551;color:#91b785;background:#7193660d}.test-result.error{border-color:#754848;color:#d88a84;background:#9a55550d}.form-placeholder{display:grid;place-content:center;justify-items:center;padding:40px;color:var(--faint);text-align:center}.form-placeholder strong{margin-top:12px;font-size:12px;color:var(--muted)}.form-placeholder p{max-width:300px;margin:7px 0;font-size:10px;line-height:1.5}
   .note{margin-top:22px;padding:16px;border:1px solid var(--border);border-radius:9px;background:var(--surface)}.note.warning{border-color:#754848;background:#9a55550d}.note strong,.setting-row strong{font-size:12px}.note p{margin:6px 0 0;font-size:11px;line-height:1.55;color:var(--muted)}.note code{display:inline-block;margin-top:8px;padding:4px 6px;border-radius:5px;background:var(--bg);color:var(--faint);font:10px ui-monospace,SFMono-Regular,monospace}.setting-row{height:70px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border)}.setting-row strong,.setting-row small{display:block}.setting-row small{margin-top:4px;font-size:10px;color:var(--faint)}.setting-row select{height:32px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:11px}@media(max-width:820px){.modal{width:calc(100vw - 24px);height:calc(100vh - 24px)}.layout{grid-template-columns:170px minmax(0,1fr)}main{padding:28px 24px}.provider-grid,.image-provider-cards{grid-template-columns:1fr}.custom-layout{grid-template-columns:1fr}.saved-list{border-right:0;border-bottom:1px solid var(--border)}.provider-grid p{min-height:0}}
+  .custom-layout{min-height:0}
+  .empty{padding:12px}
+  .empty p,.form-placeholder p{font-size:11px}
+  .presets{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .presets button{min-height:68px}
+  .presets strong,.form-grid label,.gateway-note strong,.saved-provider strong{font-size:12px}
+  .presets small,.gateway-note p,.form-grid small,.saved-provider small{font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+  .gateway-note p,.presets small{color:var(--muted)}
+  .saved-list{min-width:0;background:var(--bg)}
+  .provider-form{min-width:0;scroll-margin-top:12px}
+  .form-heading h3{overflow-wrap:anywhere}
+  .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .form-grid input,.form-grid select{font-size:12px}
+  .provider-form footer{flex-wrap:wrap}
+  @media(max-width:960px){.custom-layout{grid-template-columns:1fr}.saved-list{border-right:0;border-bottom:1px solid var(--border)}.provider-form{grid-row:1}}
+  @media(max-width:680px){.presets,.form-grid{grid-template-columns:1fr}}
 </style>

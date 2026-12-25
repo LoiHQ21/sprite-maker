@@ -1,10 +1,11 @@
 <script lang="ts">
   import { Eraser, PaintBucket, Pencil, Redo2, RotateCcw, Undo2 } from "lucide-svelte";
   import { fillGarment, garments, segmentClothes, undress } from "$lib/turntable/clothes";
-  import type { Raster } from "$lib/turntable/volume";
+  import { bounds, type Raster } from "$lib/turntable/volume";
 
-  let { image, mask, onChange }: {
+  let { image, mask, onChange, mode = $bindable("Mask") }: {
     image: Raster;
+    mode?: "Mask" | "Original" | "Suit";
     mask: Uint8Array;
     onChange: (next: Uint8Array) => void;
   } = $props();
@@ -12,7 +13,7 @@
   const colors = ["#adb9ca", "#ffbf57", "#49dab7", "#a597ff", "#fa789b"];
   const tints = colors.map(hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
   const modes = ["Mask", "Original", "Suit"] as const;
-  let mode = $state<typeof modes[number]>("Mask");
+  const box = $derived(bounds(image));
   let garment = $state(2);
   let fill = $state(false);
   let diameter = $state(3);
@@ -22,7 +23,7 @@
   let density = $state(1);
   // Use whole device pixels so the artwork and the mask always share the same grid.
   const zoom = $derived.by(() => {
-    const fit = Math.min(availableWidth/image.width, availableHeight/image.height);
+    const fit = Math.min(availableWidth/(box.w+4), availableHeight/(box.h+4));
     return Math.floor(fit*density)/density || fit;
   });
   let past = $state.raw<Uint8Array[]>([]);
@@ -30,14 +31,8 @@
   let cursor = $state<{ x: number; y: number }>();
   let stroke: { pointer: number; label: number; pixels: Uint8Array; x: number; y: number } | undefined;
 
-  $effect(() => {
-    image;
-    past = [];
-    future = [];
-    stroke = undefined;
-    cursor = undefined;
-  });
-
+  // The parent keys this editor by direction and revision. Brush edits
+  // can rebuild the raster object without resetting this direction's undo stack.
   function paint(pixels: Uint8Array) {
     const ctx = canvas?.getContext("2d");
     if (!ctx || !canvas) return;
@@ -151,7 +146,8 @@
     <button class="icon" title="Reset to automatic mask" onclick={() => commit(segmentClothes(image))}><RotateCcw size={14}/></button>
   </div>
   <div class="preview" bind:clientWidth={availableWidth} bind:clientHeight={availableHeight}>
-    <div class="sheet" style:width={`${image.width*zoom}px`} style:height={`${image.height*zoom}px`}>
+    <div class="sheet" style:left={`calc(50% - ${(box.left + box.w/2)*zoom}px)`}
+      style:top={`calc(50% - ${(box.top + box.h/2)*zoom}px)`} style:width={`${image.width*zoom}px`} style:height={`${image.height*zoom}px`}>
       <canvas width={image.width} height={image.height} bind:this={canvas} aria-label="Clothing mask"
         onpointerdown={begin} onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end}
         onpointerleave={() => cursor = undefined} oncontextmenu={event => event.preventDefault()}></canvas>
@@ -190,8 +186,8 @@
   button:hover:not(:disabled) { background:var(--surface-hover); color:var(--text); }
   button[aria-pressed=true] { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 40%,transparent); background:var(--accent-dim); }
   .icon { width:26px; padding:0; }
-  .preview { display:grid; place-items:center; overflow:hidden; container-type:size; background:repeating-conic-gradient(var(--checker) 0 25%, var(--preview) 0 50%) 50% / 18px 18px; border:1px solid var(--border); border-radius:7px; }
-  .sheet { position:relative; cursor:crosshair; }
+  .preview { position:relative; overflow:hidden; container-type:size; background:repeating-conic-gradient(var(--checker) 0 25%, var(--preview) 0 50%) 50% / 18px 18px; border:1px solid var(--border); border-radius:7px; }
+  .sheet { position:absolute; cursor:crosshair; }
   canvas { display:block; width:100%; height:100%; touch-action:none; image-rendering:pixelated; }
   .cursor { position:absolute; pointer-events:none; transform:translate(-50%,-50%); min-width:4px; aspect-ratio:1; border-radius:50%; border:1px solid; box-shadow:0 0 0 1px #151625; }
   .cursor.fill { border-radius:0; }

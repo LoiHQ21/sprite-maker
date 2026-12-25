@@ -242,6 +242,8 @@ pub fn run() {
             providers::save_image_provider,
             providers::delete_image_provider,
             providers::test_image_provider,
+            providers::ai_turntable_edit,
+            providers::export_turntable_guide,
             providers::start_provider_message,
             providers::cancel_provider_request,
             providers::refine_generation_prompt_command,

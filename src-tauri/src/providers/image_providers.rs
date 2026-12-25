@@ -58,6 +58,7 @@ pub(crate) fn image_provider_status(provider: &StoredImageProvider) -> ProviderS
         },
         configurable: true,
         has_api_key: !provider.api_key.is_empty(),
+        provider_type: Some(provider.provider_type.clone()),
         base_url: Some(provider.base_url.clone()),
         model: Some(provider.model.clone()),
     }
@@ -169,11 +170,22 @@ fn provider_from_input(
         ));
     }
     let base_url = validate_provider_base_url(&input.base_url)?;
-    let existing_key = load_image_provider(state, &id)?
-        .map(|value| value.api_key)
-        .unwrap_or_default();
+    // Both "Save provider" and "Test connection" pass through here. A saved
+    // key may only be reused with the endpoint the user supplied it for.
     let api_key = if input.api_key.trim().is_empty() {
-        existing_key
+        match load_image_provider(state, &id)? {
+            Some(existing)
+                if !existing.api_key.is_empty()
+                    && existing.base_url.trim().trim_end_matches('/') != base_url =>
+            {
+                return Err(CommandError::new(
+                    "invalid_provider",
+                    "Enter an API key for the new base URL. The saved key belongs to a different endpoint.",
+                ));
+            }
+            Some(existing) => existing.api_key,
+            None => String::new(),
+        }
     } else {
         input.api_key.trim().to_string()
     };
@@ -222,6 +234,7 @@ pub async fn test_image_provider(
         format!("{}/models", provider.base_url)
     };
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|error| CommandError::new("provider_error", error.to_string()))?;
@@ -275,4 +288,46 @@ pub fn delete_image_provider(id: String, state: State<'_, AppState>) -> CommandR
         [format!("image:{id}")],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_and_testing_can_only_reuse_a_key_for_the_unchanged_endpoint() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE provider_settings(provider TEXT, enabled INTEGER, settings_json TEXT);",
+        )
+        .unwrap();
+        let mut input = ImageProviderInput {
+            id: "openai-images".into(),
+            name: "OpenAI Images".into(),
+            provider_type: "openai-compatible".into(),
+            base_url: "https://example.test/v1".into(),
+            api_key: "synthetic-original".into(),
+            model: "gpt-image-1".into(),
+        };
+        db.execute(
+            "INSERT INTO provider_settings VALUES ('image:openai-images',1,?1)",
+            [serde_json::to_string(&input).unwrap()],
+        )
+        .unwrap();
+        let state = AppState::from_connection(db);
+        input.api_key.clear();
+        input.base_url.push('/');
+        input.model = "gpt-image-1.5".into();
+        let updated = provider_from_input(&state, input.clone()).unwrap();
+        assert_eq!(updated.api_key, "synthetic-original");
+        for changed in ["https://example.test/other", "https://other.test/v1"] {
+            input.base_url = changed.into();
+            let error = provider_from_input(&state, input.clone()).unwrap_err();
+            assert_eq!(error.code, "invalid_provider");
+            assert!(!error.message.contains("synthetic-original"));
+        }
+        input.api_key = "synthetic-new".into();
+        let replaced = provider_from_input(&state, input).unwrap();
+        assert_eq!(replaced.api_key, "synthetic-new");
+    }
 }

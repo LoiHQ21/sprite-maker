@@ -133,6 +133,7 @@ pub(crate) fn detect_providers_inner(state: &AppState) -> Vec<ProviderStatus> {
             capabilities: provider_capabilities(id),
             configurable: false,
             has_api_key: false,
+            provider_type: None,
             base_url: None,
             model: None,
         }
@@ -160,6 +161,7 @@ pub(crate) fn detect_providers_inner(state: &AppState) -> Vec<ProviderStatus> {
         capabilities: provider_capabilities("codex"),
         configurable: false,
         has_api_key: false,
+        provider_type: None,
         base_url: None,
         model: None,
     });
@@ -183,6 +185,7 @@ pub(crate) fn detect_providers_inner(state: &AppState) -> Vec<ProviderStatus> {
         capabilities: provider_capabilities("cursor"),
         configurable: false,
         has_api_key: false,
+        provider_type: None,
         base_url: None,
         model: None,
     });
@@ -207,6 +210,7 @@ pub(crate) fn detect_providers_inner(state: &AppState) -> Vec<ProviderStatus> {
         capabilities: provider_capabilities("antigravity"),
         configurable: false,
         has_api_key: false,
+        provider_type: None,
         base_url: None,
         model: None,
     });
@@ -237,6 +241,7 @@ pub(crate) fn detect_providers_inner(state: &AppState) -> Vec<ProviderStatus> {
         capabilities: provider_capabilities("unknown"),
         configurable: true,
         has_api_key: false,
+        provider_type: None,
         base_url: None,
         model: None,
     });

@@ -5,7 +5,10 @@ import { detectGrid } from "./pixel-grid";
 export const directions = ["S", "SE", "E", "NE", "N", "NW", "W", "SW"];
 export const inks = ["#ff826d", "#ffb457", "#e7da67", "#89d669", "#40d7bd", "#63b7fa", "#a391ff", "#ef83cd"];
 export const sizes = [32, 48, 64, 96, 128];
-export type Fabric = { labels: Uint8Array; lining: Uint8ClampedArray; planes?: Int32Array[]; fit?: Fit };
+export type Fabric = {
+  labels: Uint8Array; lining: Uint8ClampedArray; planes?: Int32Array[]; fit?: Fit;
+  ownPlanes?: boolean; aiView?: boolean;
+};
 export type Raster = { width: number; height: number; data: Uint8ClampedArray; fabric?: Fabric };
 export type Sources = (Raster | null)[];
 export const radians = Math.PI / 180;
@@ -29,7 +32,7 @@ export function project({ x, y, z }: Point, cam: Camera, size: number) {
   };
 }
 
-function bounds(image: Raster) {
+export function bounds(image: Raster) {
   const { width, height, data } = image;
   let left = width, top = height, right = -1, bottom = -1;
   for (let y = 0; y < height; y++) {

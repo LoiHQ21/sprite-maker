@@ -1,19 +1,19 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { ArrowRight, FileImage, Footprints, Search, Upload, X } from "lucide-svelte";
+  import { ArrowRight, FileImage, Footprints, Search, Sparkles, Upload, X } from "lucide-svelte";
   import { api, assetUrl } from "$lib/api";
-  import { errorMessage, type Asset } from "$lib/types";
-  import { directions, sizes, type Raster, type Sources } from "$lib/turntable/volume";
+  import { errorMessage, type Asset, type ProviderStatus } from "$lib/types";
+  import { bounds, directions, sizes, type Raster, type Sources } from "$lib/turntable/volume";
   import { loadSources, singleImage, emptySlots, type Slot } from "$lib/turntable/sources";
-  import { defaultPrep, loadCut, prepare, saveCut, suggestedSize, type Preparation, type SingleSetup } from "$lib/turntable/single";
-  import { synthesize } from "$lib/turntable/facings";
+  import { changeAngle, defaultPrep, prepare, replaceCut, startDraft, suggestedSize, type Preparation, type SingleSetup } from "$lib/turntable/single";
+  import { maskKind, reviewViews } from "$lib/turntable/ai-flow";
+  import AiRefine from "./AiRefine.svelte";
   import { detectGrid } from "$lib/turntable/pixel-grid";
-  import { putPixels } from "$lib/turntable/preview";
   import ClothingEditor from "./ClothingEditor.svelte";
 
-  let {workspaceId, worktreeId, assets, initial, previous, onApply, onImported, onClose}: {
-    workspaceId:string; worktreeId?:string; assets:Asset[]; initial?:Slot[]; previous?:SingleSetup;
+  let {workspaceId, worktreeId, assets, imageProviders, initial, previous, onApply, onImported, onClose}: {
+    workspaceId:string; worktreeId?:string; assets:Asset[]; imageProviders:ProviderStatus[]; initial?:Slot[]; previous?:SingleSetup;
     onApply:(slots:Slot[], name:string, single:SingleSetup, quick:boolean)=>void;
     onImported:(items:Asset[])=>void; onClose:()=>void;
   } = $props();
@@ -24,8 +24,15 @@
   let settings = $state<Preparation>({...defaultPrep});
   let raw = $state.raw<Sources>([]);
   let front = $state.raw<Raster>();
-  let mask = $state.raw<Uint8Array>(new Uint8Array());
-  let views = $state.raw<Raster[]>([]);
+  let mode = $state<"Mask" | "Original" | "Suit">("Mask");
+  let prepared = $state.raw<Sources>([]);
+  let draft = $state.raw<SingleSetup>();
+  let undo = $state.raw<SingleSetup>();
+  let facing = $state(0), revision = $state(0), ai = $state(false), refining = $state(false);
+  const pending = $derived(busy || refining);
+  const views = $derived(front && draft ? reviewViews(prepared, draft) : []);
+  const changed = $derived(draft && (draft.kind || draft.angles?.some(Boolean)));
+  const kind = $derived(draft && maskKind(draft,facing));
   let grid = $state(1), name = $state("");
   let saved: SingleSetup | undefined;
   const filtered = $derived(assets.filter(a=>a.name.toLowerCase().includes(search.toLowerCase().trim())));
@@ -60,7 +67,9 @@
       name = files.find(a=>a.id===next[0]?.assetId)?.name ?? "Character";
       slots = next;
       raw = loaded;
-      saved = recipe;
+      saved = recipe ? $state.snapshot(recipe) : undefined;
+      ai = false;
+      undo = undefined;
       let suggested = defaultPrep.size;
       if (!recipe) {
         try { suggested = suggestedSize(image); } catch { /* refresh shows how to adjust the grid. */ }
@@ -74,32 +83,61 @@
   function refresh() {
     error = "";
     try {
-      const prepared = raw.map((sprite,i)=> sprite && prepare(sprite, i ? {...settings,grid:0} : settings));
+      prepared = raw.map((sprite,i)=> sprite && prepare(sprite, i ? {...settings,grid:0} : settings));
       const image = prepared[0]!;
-      const estimated = synthesize(image);
-      views = estimated.views.map((v,i)=>prepared[i] ?? v);
-      mask = loadCut(image, saved);
+      undo = undefined;
+      facing = 0;
+      mode = "Mask";
+      revision++;
+      draft = startDraft(prepared, $state.snapshot(settings), saved);
       front = image;
     } catch(e) {
       error = errorMessage(e);
       front = undefined;
-      views = [];
+      draft = undefined;
     }
   }
+  function update(next: SingleSetup, first = true) {
+    if (first) undo = draft;
+    draft = next;
+    revision++;
+  }
+  function resetFacing(keepDrawing = false) {
+    if (!draft) return;
+    if (facing) {
+      const image = draft.angles?.[facing]?.image;
+      update(changeAngle(draft,facing,keepDrawing && image ? {image} : undefined));
+    }
+    else {
+      const local = startDraft(prepared, $state.snapshot(settings));
+      update({ ...draft, kind:undefined, labels:local.labels });
+    }
+  }
+  function editMask(value: Uint8Array) {
+    if (!draft || refining) return;
+    draft = replaceCut(draft,facing,views[facing],value,"manual");
+  }
   function thumb(canvas:HTMLCanvasElement, view:Raster) {
-    putPixels(canvas, view.data, view.width);
-    canvas.style.width = view.width * Math.max(1, Math.floor(80 / view.width)) + "px";
+    const {left, top, w, h} = bounds(view);
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d")!;
+    const pixels = ctx.createImageData(view.width,view.height);
+    pixels.data.set(view.data);
+    ctx.putImageData(pixels,-left,-top);
+    const scale = Math.max(1, Math.floor(Math.min(82/w,58/h)*window.devicePixelRatio)) / window.devicePixelRatio;
+    canvas.style.width = w*scale + "px";
   }
   function apply(quick:boolean) {
-    if (front && !error) onApply($state.snapshot(slots),name,saveCut($state.snapshot(settings),front,mask),quick);
+    if (front && draft && !pending && !error) onApply($state.snapshot(slots),name,draft,quick);
   }
 </script>
 
-<dialog bind:this={dialog} aria-label="One image to eight directions" oncancel={e=>{e.preventDefault();if(!busy)onClose();}}>
+<dialog bind:this={dialog} aria-label="One image to eight directions" oncancel={e=>{e.preventDefault();if(!pending)onClose();}}>
   <header>
-    <div><small>TURNTABLE · LOCAL</small><h2>One image to eight directions</h2></div>
-    {#if raw.length}<button disabled={busy} onclick={()=>{raw=[]; front=undefined; error=""; views=[]}}>Change image</button>{/if}
-    <button class="icon" aria-label="Close" disabled={busy} onclick={onClose}><X size={16}/></button>
+    <div><small>TURNTABLE · TRUE PIXEL</small><h2>One image to eight directions</h2></div>
+    {#if raw.length}<button disabled={pending} onclick={()=>{raw=[]; front=undefined; error=""; draft=undefined}}>Change image</button>{/if}
+    <button class="icon" aria-label="Close" disabled={pending} onclick={onClose}><X size={16}/></button>
   </header>
   <div class="content">
     {#if !raw.length}
@@ -107,13 +145,13 @@
         <FileImage size={32}/>
         <b>Choose a full-body front view</b>
         <p>Start with a standing character, feet apart and arms clear of the torso.<br/>A transparent or plain background works best.</p>
-        <button class="primary" disabled={busy} onclick={importOne}><Upload size={14}/> Import PNG or WebP</button>
+        <button class="primary" disabled={pending} onclick={importOne}><Upload size={14}/> Import PNG or WebP</button>
       </section>
       {#if assets.length}
         <label class="search"><Search size={14}/><input type="search" aria-label="Search project artwork" placeholder="Find a project sprite" bind:value={search}/></label>
         <div class="tiles">
           {#each filtered as asset (asset.id)}
-            <button disabled={busy} title={asset.name} onclick={()=>select([singleImage(asset.id), ...emptySlots().slice(1)], assets)}>
+            <button disabled={pending} title={asset.name} onclick={()=>select([singleImage(asset.id), ...emptySlots().slice(1)], assets)}>
               <img src={assetUrl(asset.path)} alt="" loading="lazy" crossorigin="anonymous"/><span>{asset.name}</span>
             </button>
           {/each}
@@ -121,19 +159,37 @@
       {/if}
     {:else}
       <div class="split">
-        <div>
-          <h3>Clothing mask</h3>
-          {#if front}
-            {#key front}
-              <ClothingEditor image={front} {mask} onChange={value=>{mask=value; saved=saveCut($state.snapshot(settings),front!,value);}}/>
+        <div inert={refining}>
+          <div class="heading">
+            <h3>Clothing mask · {directions[facing]}</h3>
+            {#if draft && front}
+              <span>{kind==="ai"?"AI mask":kind==="manual"?"Hand painted":"Automatic"}</span>
+              {#if kind}<button class="small" onclick={()=>resetFacing(true)} title="Use automatic labels and unlock this mask">Reset mask</button>{/if}
+              {#if draft.angles?.[facing]?.image}
+                <button class="small" onclick={()=>resetFacing()} title="Restore this direction and mask to the local result">Reset {directions[facing]}</button>
+              {/if}
+            {/if}
+          </div>
+          {#if front && draft}
+            {#key revision + "-" + facing}
+              <ClothingEditor bind:mode image={views[facing]} mask={views[facing].fabric!.labels} onChange={editMask}/>
             {/key}
           {:else}
             <p>Adjust the pixel settings or try another drawing.</p>
           {/if}
         </div>
         <div>
-          <h3>True pixel grid</h3>
-          <fieldset>
+          <div class="tabs">
+            <button disabled={refining} aria-pressed={!ai} onclick={()=>ai=false}>True pixel grid</button>
+            <button disabled={!front||refining} aria-pressed={ai} onclick={()=>ai=true}><Sparkles size={14}/> AI refinement</button>
+          </div>
+          <div hidden={!ai}>
+            {#if front && draft}
+              <AiRefine {workspaceId} {imageProviders} {draft} {prepared} {views} {facing} bind:busy={refining} onResult={update}/>
+            {/if}
+          </div>
+          <div hidden={ai}>
+          <fieldset disabled={!!changed}>
             <label>Frame<select aria-label="Frame" bind:value={settings.size} onchange={refresh}>{#each sizes as n}<option value={n}>{n} × {n} px</option>{/each}</select></label>
             <label>Source pixels<select aria-label="Source pixels" bind:value={settings.grid} onchange={refresh}>
               <option value={0}>Auto · {+grid.toFixed(2)}×</option>
@@ -144,34 +200,47 @@
             </select></label>
             <label>Remove plain background<input type="checkbox" bind:checked={settings.removeBackground} onchange={refresh}/></label>
           </fieldset>
-          <p>Smaller frames reduce detail. Larger ones keep native pixels and add padding. Settings can reset the mask.</p>
-          <h3>Facing preview</h3>
+          {#if changed}
+            <div class="heading">
+              <span>Grid locked to your edits</span>
+              <button class="small" onclick={()=>{saved=undefined;update(startDraft(prepared,$state.snapshot(settings)))}}>Reset all edits</button>
+            </div>
+          {:else}
+            <p>Keep the original grid or adjust the pixel size first. Use <b>AI refinement</b> to redraw missing views and separate garments.</p>
+          {/if}
+          </div>
+          <div class="heading">
+            <h3>Select a direction</h3>
+            {#if undo}
+              <button disabled={pending} class="small" onclick={()=>{draft=undo;undo=undefined;revision++;}}>Undo last pass</button>
+            {/if}
+          </div>
           <div class="facing">
             {#each views as view,i (view)}
-              <div class:original={!!slots[i]}>
-                <canvas use:thumb={view}></canvas><span>{directions[i]}</span>
-              </div>
+              {@const origin = slots[i] ? "Original" : draft?.angles?.[i]?.image ? "AI" : "Local"}
+              <button disabled={pending} aria-pressed={facing===i} aria-label={"Edit "+directions[i]+" · "+origin} onclick={()=>facing=i}>
+                <canvas use:thumb={view}></canvas><span><b>{directions[i]}</b> · {origin}</span>
+              </button>
             {/each}
           </div>
-          <p>Highlighted views are yours. The others are estimates. Use <b>Set views</b> to supply a missing detail or replace an angle.</p>
-          <p>Check the mask, then try <b>Gear</b> to hide or recolor pieces. A neutral suit fills the covered areas.</p>
+          <p>Check the back and sides. Use <b>Set views</b> to supply your own drawing or <b>Gear</b> to hide and recolor clothes.</p>
         </div>
       </div>
     {/if}
   </div>
   {#if error}<div class="error" role="alert">{error}</div>{/if}
   <footer>
-    <span>{busy ? "Opening artwork…" : front ? name : "Your original file stays unchanged."}</span>
-    <button disabled={busy} onclick={onClose}>Cancel</button>
+    <span>{busy ? "Opening artwork…" : refining ? "Working on your character…" : front ? name : "Your original file stays unchanged."}</span>
+    <button disabled={pending} onclick={onClose}>Cancel</button>
     {#if raw.length}
-      <button disabled={!front||busy} onclick={()=>apply(false)}>{editing?"Apply changes":"Preview walk"}<ArrowRight size={14}/></button>
-      <button disabled={!front||busy} class="primary" onclick={()=>apply(true)}><Footprints size={15}/> Save 8 walks</button>
+      <button disabled={!front||pending} onclick={()=>apply(false)}>{editing?"Apply changes":"Preview walk"}<ArrowRight size={14}/></button>
+      <button disabled={!front||pending} class="primary" onclick={()=>apply(true)}><Footprints size={15}/> Save 8 walks</button>
     {/if}
   </footer>
 </dialog>
 
 <style>
-  dialog { width:min(866px,95vw); max-height:94vh; padding:0; color:var(--text); background:var(--surface); border:1px solid var(--border-strong); border-radius:14px; font-size:12px; }
+  dialog { width:min(924px,95vw); max-height:94vh; padding:0; color:var(--text); background:var(--surface); border:1px solid var(--border-strong); border-radius:14px; font-size:12px; }
   dialog[open] { display:flex; flex-direction:column; }
   dialog::backdrop { background:#060812b8; }
   header, footer,button,label,.search { display:flex; align-items:center; gap:8px; }
@@ -184,11 +253,16 @@
   h2,h3,p { margin:0; }
   h2 { font-size:17px; margin-top:4px; }
   h3,small { font-size:10px; letter-spacing:.1em; text-transform:uppercase; font-weight:700; }
-  small,.original,.start :global(svg) { color:var(--accent); }
-  h3 { margin-bottom:11px; }
+  small,.start :global(svg) { color:var(--accent); }
+  .heading,.tabs { display:flex; align-items:center; gap:8px; min-height:30px; margin-bottom:6px; }
+  .heading span { color:var(--muted); font-size:11px; }
+  .heading h3 { margin-right:auto; }
+  .heading .small { height:24px; font-size:11px; margin-left:auto; }
+  .tabs button { flex:1; }
+  button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--accent-dim); }
   p { color:var(--muted); font-size:12px; line-height:1.55; }
   p b { color:var(--text); }
-  p+h3 { margin-top:19px; }
+
   button,select,.search { background:var(--preview); color:var(--text); border:1px solid var(--border); border-radius:7px; font:inherit; cursor:pointer; padding:0 10px; height:32px; justify-content:center; }
   button:hover,select:hover { border-color:var(--accent); }
   button:disabled { cursor:default; opacity:.5; }
@@ -209,10 +283,12 @@
   select { height:27px; min-width:110px; }
   input { accent-color:var(--accent); }
   .split p { margin:9px 0; }
-  .facing { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
-  .facing div { text-align:center; background:var(--preview); padding:4px; border-radius:7px; border:1px solid var(--border); font-size:10px; }
-  .facing .original { border-color:var(--accent); }
-  canvas { image-rendering:pixelated; display:block; margin:auto; max-width:100%; width:auto; max-height:80px; }
+  .facing { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .facing button { display:grid; grid-template-rows:1fr auto; justify-content:stretch; gap:2px; height:auto; min-height:74px; padding:4px; font-size:10px; }
+  .facing span { color:var(--muted); }
+  .facing b { color:var(--text); }
+  .facing button[aria-pressed=true] span,.facing button[aria-pressed=true] b { color:var(--accent); }
+  canvas { image-rendering:pixelated; display:block; margin:auto; max-width:100%; width:auto; }
   .error { color:var(--danger,#ff9489); padding:10px 18px; }
   @media(max-width:740px){ .split{grid-template-columns:1fr} }
 </style>

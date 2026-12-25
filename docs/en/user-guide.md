@@ -40,9 +40,23 @@ Use `Ctrl+N` or `⌘N` for a new chat. **Chat history** reopens previous chats. 
 2. Check **True pixel grid** before editing the mask. **Auto** detects enlarged pixel blocks. Set **Source pixels** to 1× for original artwork or to the known enlargement if detection looks wrong. Choose **Original** under Palette to keep all colors. Smaller frames reduce detail. A larger canvas adds room around native pixels.
 3. Compare **Original**, **Mask** and **Suit**. The automatic mask estimates headwear, top, bottoms and boots from shape and color. Choose a category and paint with **Brush** or **Fill**. Right-click to erase. The neutral suit preserves the silhouette under hidden clothing.
 4. **Save 8 walks** creates eight editable clips at 12 poses and 12 fps. Test them with WASD in **Playground**. **Preview walk** opens the setup first so you can change motion, inspect the other angles and adjust the skeleton.
-5. In **Gear**, hide or recolor individual pieces. **Edit clothing mask** reopens the front drawing. Choose **Render → 8 directions → Export layers** for matching transparent PNGs and JSON files for the fitted body, each detected garment and any visible attachments. In the game, stack them in that order. **Export sheet** gives just the selected result.
+5. In **Gear**, hide or recolor individual pieces. **Edit clothing mask** reopens the direction editor. Choose **Render → 8 directions → Export layers** for matching transparent PNGs and JSON files for the fitted body, each detected garment and any visible attachments. In the game, stack them in that order. **Export sheet** gives just the selected result.
 
-The seven missing views are local estimates. Check hair, emblems and equipment. In **Set views** keep your front drawing in **S**, add any known views and choose **Generate views**. Newly supplied angles replace the estimates and receive their own automatic masks. The editor changes the front mask and the angles derived from it. Keep your source images in the project. Use a new collection before starting a second character.
+The seven missing views start as local estimates. In **Set views**, keep your front drawing in **S**, add any known views and choose **Generate views**. The app preserves those drawings. Select any direction to inspect and paint its mask. Keep the source images in the project and use a new collection for a second character.
+
+## AI refinement
+
+1. For automatic generation, first open **Settings → Image generation → OpenAI Images**. Save an API key with access to the image model. The preset uses `gpt-image-1.5`. A compatible HTTPS provider must accept a multipart PNG at `/images/edits` and return a PNG in `data[0].b64_json`.
+2. Open **Turntable → One image**, choose the front drawing, check the grid, then open **AI refinement**. Choose your provider and **Views + clothing**. Describe details the model cannot see, such as a small leather pouch on the back of the belt.
+3. Check the destination and edit count on **Generate**. Each edit sends one eight-view PNG and its prompt to the selected provider and can incur charges. The first edit reconstructs the missing views together. The second labels visible clothing on the corrected drawings. You can also run either step alone. **Stop waiting** ignores an outstanding response and prevents subsequent requests. The provider may still charge for work already sent.
+4. Inspect **Original** for reversed sides, repeated faces and invented equipment. Select a direction and tick **Only** to retry it with the other seven as references. Inspect **Mask** and **Suit** for cuffs, hems and exposed skin. Brush edits protect the drawing and its labels on later passes. Use **Reset mask** to unlock them, **Reset** with a compass direction to remove one AI drawing, or **Undo last pass** to revert the latest operation.
+5. Choose **Preview walk**, **Apply changes** or **Save 8 walks** to keep the result. Saved angles and masks reopen locally. Generating frames, scrubbing the turn and exporting do not call the provider.
+
+### Use PNG files without an API key
+
+In **AI refinement**, choose **Use PNG files → Missing views → Export guide**. Open the PNG and same-named text prompt from the project's `exports/` folder in your image editor. Return a single PNG with four columns and two rows. Keep the original layout and solid magenta background. Choose **Import views**. Now export the **Clothing masks** guide from the updated drawings and import the color-coded result with **Import masks**. Each PNG can be up to 2048 pixels per side and 8 MiB. This route sends nothing from Sprite Studio to a provider.
+
+The app uses the front view's palette, a single pixel grid, hard transparency and a common standing height for generated angles. Unusable cells fall back to the previous drawing or labels. Check any warnings before saving. A single front view leaves details on the back uncertain. The neutral suit fills covered areas and retains the visible outline of the costume.
 
 ## Turntable with multiple drawings
 

@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { Box, ChevronLeft, ChevronRight, Clapperboard, ImagePlus, Pause, Play, RotateCcw, RotateCw, Scan, ZoomIn, ZoomOut } from "lucide-svelte";
   import { api } from "$lib/api";
-  import { errorMessage, type Animation, type Asset } from "$lib/types";
+  import { errorMessage, type Animation, type Asset, type ProviderStatus } from "$lib/types";
   import { directions, inks, sizes, snap, wrap, type View, type Volume } from "$lib/turntable/volume";
   import { defaultFit, fitSkeleton, motions, parts, type Fit, type Motion } from "$lib/turntable/pose";
   import { passes, type Frame, type Pass } from "$lib/turntable/render";
@@ -19,8 +19,8 @@
   import TurntableSave from "./TurntableSave.svelte";
   import TurntableWardrobe from "./TurntableWardrobe.svelte";
 
-  let { workspaceId, worktreeId, assets, animations, onImported, onSaved, onError, onPrompt, initialAsset, onConsumed }: {
-    initialAsset?: Asset; onConsumed?: () => void;
+  let { workspaceId, worktreeId, assets, animations, imageProviders = [], onImported, onSaved, onError, onPrompt, initialAsset, onConsumed }: {
+    imageProviders?: ProviderStatus[]; initialAsset?: Asset; onConsumed?: () => void;
     workspaceId: string; worktreeId?: string; assets: Asset[]; animations: Animation[];
     onImported: (assets: Asset[]) => void; onSaved: (clips: Animation[]) => Promise<void>;
     onError: (message: string) => void; onPrompt: (draft: string, columns: 4 | 8) => void;
@@ -52,6 +52,7 @@
   let dialog = $state<"sources" | "save" | "single" | null>(null);
   let quickSave = $state(false);
   const present = $derived(pieces(model?.views ?? []));
+  const aiCount = $derived(model?.views.filter(v=>v.fabric?.aiView).length ?? 0);
   const editingCut = $derived(setup.single && JSON.stringify(sourceDraft?.[0]) === JSON.stringify(setup.slots[0]));
   let zoom = $state(1), yaw = $state(22.5), stops = $state(0);
   let spinning = $state(false), playing = $state(true), moving = $state(false);
@@ -268,7 +269,7 @@
       </select>
     </div>
     <div class="strip">
-      <div class="strip-title"><b>{setup.single ? "Eight directions" : "Source views"}</b><span>{setup.single ? setup.slots.filter(Boolean).length + " supplied · " + setup.slots.filter(s=>!s).length + " estimated · " + setup.size + " px" : model ? model.count.toLocaleString()+" voxels" : ""}</span></div>
+      <div class="strip-title"><b>{setup.single ? "Eight directions" : "Source views"}</b><span>{setup.single ? setup.slots.filter(Boolean).length + " supplied · " + (aiCount ? aiCount+" AI · " : "") + (setup.slots.filter(s=>!s).length-aiCount) + " estimated · " + setup.size + " px" : model ? model.count.toLocaleString()+" voxels" : ""}</span></div>
       <div class="thumbs">
         {#key model}
           {#each directions as direction,i}
@@ -321,7 +322,7 @@
           {/each}
           <button onclick={()=>setup.body={...standardBody}}>Reset proportions</button>
         {:else}
-          {#if setup.single}<button class="edit" onclick={()=>editSingle(setup.slots)}>Edit front &amp; pixel grid</button>{/if}
+          {#if setup.single}<button class="edit" onclick={()=>editSingle(setup.slots)}>Edit views, AI &amp; pixel grid</button>{/if}
           <label>Drawing tilt<span>{setup.sourceTilt}°</span><input type="range" min="0" max="45" bind:value={setup.sourceTilt}/></label>
           <p>Use 0° for level views. Increase for drawings seen from above.</p>
           <button onclick={()=>assign(emptySlots(),"Pip")}>Use sample robot</button>
@@ -375,7 +376,7 @@
 </section>
 
 {#if dialog==="single"}
-  <OneImage {workspaceId} {worktreeId} {assets} initial={sourceDraft} previous={editingCut ? setup.single : undefined}
+  <OneImage {imageProviders} {workspaceId} {worktreeId} {assets} initial={sourceDraft} previous={editingCut ? setup.single : undefined}
     {onImported} onApply={applySingle} onClose={()=>{sourceDraft=undefined;dialog=null;}}/>
 {:else if dialog==="sources"}
   <TurntableSources {workspaceId} {worktreeId} {assets} {animations} slots={sourceDraft??setup.slots} onApply={assign} onSingle={editSingle} keepSingle={!!setup.single} {onImported} {onPrompt} onClose={()=>{sourceDraft=undefined;dialog=null;}}/>

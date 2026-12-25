@@ -16,6 +16,8 @@ pub struct ProviderStatus {
     pub configurable: bool,
     #[serde(default)]
     pub has_api_key: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_type: Option<String>,
     pub base_url: Option<String>,
     pub model: Option<String>,
 }

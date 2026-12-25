@@ -5,7 +5,7 @@ import type { Camera, View } from "./volume";
 // the torso. Move whole pixel runs with the bones. This keeps eye and outline
 // clusters intact and avoids switching cameras across a moving sleeve.
 export function paintStride(planes: Int32Array[], front: View, size: number, cam: Camera,
-  rig: Skeleton, pixels: Uint8ClampedArray, from: Int8Array, samples: Int32Array) {
+  rig: Skeleton, pixels: Uint8ClampedArray, from: Int8Array, samples: Int32Array, custom?: View) {
   pixels.fill(0);
   from.fill(-1);
   samples.fill(-1);
@@ -52,14 +52,20 @@ export function paintStride(planes: Int32Array[], front: View, size: number, cam
       const destY = row + yShift;
       if (destY < 0 || destY >= size) continue;
       for (let x = 0; x < size; ++x) {
-        const src = plane[row * size + x];
+        const address = plane[row * size + x];
         const col = x + xShift;
-        if (src < 0 || col < 0 || col >= size) continue;
+        if (address < 0 || col < 0 || col >= size) continue;
+        const hidden = custom && address >= size * size;
+        const source = custom && !hidden ? custom : front;
+        const src = hidden ? address - size * size : address;
         for (let r = prior < 0 ? destY : Math.min(prior + 1, destY); r <= destY; ++r) {
           const dst = r * size + col;
-          from[dst] = 0;
+          // A hidden sample fills a newly exposed gap only. It must never
+          // paint over a pixel supplied by this facing.
+          if (hidden && from[dst] === custom.index) continue;
+          from[dst] = source.index;
           samples[dst] = src;
-          for (let c = 0; c < 4; ++c) pixels[dst * 4 + c] = front.pixels[src * 4 + c];
+          for (let c = 0; c < 4; ++c) pixels[dst * 4 + c] = source.pixels[src * 4 + c];
         }
       }
       prior = destY;

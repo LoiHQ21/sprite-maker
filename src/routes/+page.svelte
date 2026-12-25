@@ -832,7 +832,7 @@
             {:else if activeTab==="rig"}<RigEditor bind:this={skeleton} onImport={()=>{startImport=true;selectTab("sprites");}} onOpenTurntable={()=>selectTab("turntable")} workspaceId={workspace.id} worktreeId={activeWorktreeId()} assets={assets} {rigs} {providers} {selectedRigId} linkedAnimationNameForRig={linkedAnimationNameForRig} linkedAnimationIdForRig={linkedAnimationIdForRig} initialAssetId={rigDraftAssetId} onRigs={(value)=>rigs=value} onSelected={(id)=>{selectedRigId=id;rigDraftAssetId=undefined;}} onRendered={rigRendered} onPolish={prepareRigPolishInChat} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
             {:else if activeTab==="turntable"}
               {#key workspace.id + ":" + selectedWorktree?.id}
-                <TurntableStudio initialAsset={turntableSource} onConsumed={()=>turntableSource=undefined} workspaceId={workspace.id} worktreeId={selectedWorktree?.id} {assets} {animations}
+                <TurntableStudio {imageProviders} initialAsset={turntableSource} onConsumed={()=>turntableSource=undefined} workspaceId={workspace.id} worktreeId={selectedWorktree?.id} {assets} {animations}
                   onImported={importedTurntableAssets} onSaved={savedTurntable} onPrompt={draftTurntablePrompt}
                   onError={message=>notify(message,"error")}/>
               {/key}
