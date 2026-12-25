@@ -1,9 +1,56 @@
 <script lang="ts">
-  import { BookImage, Bone, Boxes, Clapperboard, Gamepad2, Grid3X3, History, Images, Map, Sparkles } from "lucide-svelte";
-  let { active, counts, onSelect }:{active:string;counts:{sprites:number;references:number;animate:number;rigs:number;packs:number;sessions:number};onSelect:(id:string)=>void}=$props();
-  const items=$derived([{id:"sprites",label:"Sprites",icon:Images,count:counts.sprites},{id:"references",label:"References",icon:BookImage,count:counts.references},{id:"animate",label:"Animations",icon:Clapperboard,count:counts.animate},{id:"rig",label:"Rig",icon:Bone,count:counts.rigs},{id:"sessions",label:"Sessions",icon:History,count:counts.sessions},{id:"terrain",label:"Terrain",icon:Map,count:0},{id:"vfx",label:"VFX",icon:Sparkles,count:0},{id:"sheets",label:"Sheets",icon:Grid3X3,count:0},{id:"packs",label:"Packs",icon:Boxes,count:counts.packs},{id:"play",label:"Playground",icon:Gamepad2,count:0}]);
+  import { onMount, tick } from "svelte";
+  import { Search, X, CornerDownLeft } from "lucide-svelte";
+  import { mainTools, moreTools } from "$lib/studio-tools";
+  let { onSelect, onClose, all }: { onSelect:(id:string)=>void; onClose:()=>void; all:boolean }=$props();
+  let dialog: HTMLDialogElement;
+  let input: HTMLInputElement;
+  let query=$state("");
+  let cursor=$state(0);
+  const options=$derived([...(all || query ? mainTools : []), ...moreTools].filter(item=>
+    (item.label+" "+item.id+" "+("detail" in item?item.detail:"")).toLowerCase().includes(query.trim().toLowerCase())));
+  onMount(()=>{dialog.showModal(); input.focus();});
+  async function navigate(e:KeyboardEvent) {
+    if (!options.length) return;
+    if(e.key==="Enter") { e.preventDefault(); onSelect(options[cursor].id); return; }
+    if(!["ArrowDown","ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    cursor=(cursor+(e.key==="ArrowDown"?1:-1)+options.length)%options.length;
+    await tick();
+    dialog.querySelector(".highlight")?.scrollIntoView({block:"nearest"});
+  }
 </script>
-<header><div><span>MEDIA GALLERY</span><strong>Project assets</strong></div><nav>{#each items as item}{@const Icon=item.icon}<button class:active={active===item.id} onclick={()=>onSelect(item.id)}><Icon size={13}/>{item.label}{#if item.count}<small>{item.count}</small>{/if}</button>{/each}</nav></header>
+
+<dialog aria-label="Find a tool" bind:this={dialog} oncancel={onClose} onclick={e=>{if(e.target===dialog)onClose();}}>
+  <div class="wrap">
+    <header><Search size={17}/><input bind:this={input} placeholder="Find a tool…" aria-label="Find a tool" bind:value={query} oninput={()=>cursor=0} onkeydown={navigate}/>
+      <button onclick={onClose} aria-label="Close tools"><X size={17}/></button></header>
+    <div class="options">
+      {#each options as item,i}
+        <button class:highlight={cursor===i} onpointermove={()=>cursor=i} onclick={()=>onSelect(item.id)}>
+          <item.icon size={16}/><span>{item.label}</span>
+          {#if "detail" in item}<small>{item.detail}</small>{/if}
+          {#if item.key}<kbd>Ctrl / ⌘ {item.key}</kbd>{/if}
+        </button>
+      {:else}<p>No matching tools</p>{/each}
+    </div>
+    <footer>↑ ↓ to navigate <CornerDownLeft size={12}/> Open <span>Esc to close</span></footer>
+  </div>
+</dialog>
+
 <style>
-  header{height:58px;min-height:58px;border-bottom:1px solid var(--border);background:var(--sidebar);display:flex;align-items:center;justify-content:space-between;padding:0 16px 0 20px;gap:20px}header>div span,header>div strong{display:block}header>div span{font-size:8px;letter-spacing:.15em;color:var(--accent);font-weight:700}header>div strong{font-size:12px;margin-top:4px}nav{height:100%;display:flex;align-items:center;gap:2px;overflow:auto}nav button{height:34px;border:0;border-radius:6px;background:transparent;color:var(--faint);display:flex;align-items:center;gap:6px;padding:0 9px;font:inherit;font-size:11px;white-space:nowrap;cursor:pointer}nav button:hover,nav button.active{background:var(--surface-hover);color:var(--text)}nav small{min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--surface);display:grid;place-items:center;font-size:9px}@media(max-width:930px){header>div{display:none}header{padding-left:10px}}
+  dialog { width:min(520px,94vw); border-radius:14px; padding:0; border:1px solid var(--border-strong); background:var(--surface); color:var(--text); box-shadow:0 24px 60px #0005; }
+  dialog::backdrop { background:#07090c99; }
+  header,button,footer { display:flex; align-items:center; gap:10px; }
+  header { padding:13px 17px; border-bottom:1px solid var(--border); }
+  input,button { background:none; color:inherit; font:inherit; border:0; padding:0; }
+  input { flex:1; height:32px; }
+  button { cursor:pointer; font-size:13px; }
+  .options { padding:7px; max-height:58vh; overflow:auto; }
+  .options button { border-radius:7px; width:100%; padding:13px 11px; }
+  .highlight { background:var(--selected); }
+  .highlight :global(svg) { color:var(--accent); }
+  small,kbd,footer,p { font:inherit; color:var(--muted); font-size:11px; }
+  kbd,footer span { margin-left:auto; }
+  footer,p { padding:12px 17px; border-top:1px solid var(--border); }
 </style>

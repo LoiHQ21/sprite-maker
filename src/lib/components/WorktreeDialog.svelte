@@ -9,6 +9,7 @@
   } = $props();
 
   let name = $state("");
+  let kind = $state<WorktreeKind>("character");
 
   function inferKind(value: string): WorktreeKind {
     const normalized = value.toLowerCase();
@@ -26,27 +27,34 @@
     event.preventDefault();
     const value = name.trim();
     if (!value || busy) return;
-    onCreate(value, inferKind(value));
+    onCreate(value, kind);
   }
 </script>
 
 <div class="backdrop" role="presentation" onclick={(event) => event.target === event.currentTarget && onClose()}>
   <form class="dialog" onsubmit={submit}>
     <header>
-      <div><p>NEW WORKTREE</p><h2>Create a worktree</h2></div>
+      <div><p>PROJECT</p><h2>New collection</h2></div>
       <button type="button" onclick={onClose} title="Close"><X size={15}/></button>
     </header>
     <label>
       Name
-      <input bind:value={name} placeholder="e.g. Cave Centipede"/>
+      <input bind:value={name} placeholder="e.g. Cave Centipede" onchange={()=>kind=inferKind(name)}/>
+    </label>
+    <label>Type
+      <select bind:value={kind}>
+        {#each ["character","creature","object","animation","vfx","ui","environment","tileset"] as type}
+          <option value={type}>{["ui","vfx"].includes(type)?type.toUpperCase():type[0].toUpperCase()+type.slice(1)}</option>
+        {/each}
+      </select>
     </label>
     <footer>
       <button type="button" onclick={onClose}>Cancel</button>
-      <button class="primary" disabled={!name.trim() || busy}><Plus size={13}/>{busy ? "Creating…" : "Create worktree"}</button>
+      <button class="primary" disabled={!name.trim() || busy}><Plus size={13}/>{busy ? "Creating…" : "Create collection"}</button>
     </footer>
   </form>
 </div>
 
 <style>
-  .backdrop{position:fixed;inset:0;z-index:48;background:#000a;display:grid;place-items:center}.dialog{width:min(410px,calc(100vw - 32px));border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);box-shadow:0 28px 80px #000a;padding:21px}.dialog header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:22px}.dialog header p{font-size:9px;letter-spacing:.14em;color:var(--accent);font-weight:700;margin:0 0 6px}.dialog h2{font-size:18px;margin:0}.dialog header button{width:27px;height:27px;border:0;background:transparent;color:var(--faint);display:grid;place-items:center;border-radius:5px;cursor:pointer}.dialog header button:hover{background:var(--surface-hover);color:var(--text)}label{display:block;font-size:10px;color:var(--muted)}input{display:block;width:100%;height:40px;box-sizing:border-box;margin-top:7px;padding:0 11px;border:1px solid var(--border-strong);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:13px;outline:0}input:focus{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-dim)}footer{display:flex;justify-content:flex-end;gap:7px;border-top:1px solid var(--border);padding-top:16px;margin-top:22px}footer button{height:33px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg);color:var(--muted);font:inherit;font-size:10px;padding:0 12px;display:flex;align-items:center;gap:6px;cursor:pointer}footer .primary{background:var(--text);border-color:var(--text);color:var(--bg)}button:disabled{opacity:.45;cursor:not-allowed}
+  .backdrop{position:fixed;inset:0;z-index:48;background:#000a;display:grid;place-items:center}.dialog{width:min(410px,calc(100vw - 32px));border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);box-shadow:0 28px 80px #000a;padding:21px}.dialog header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:22px}.dialog header p{font-size:9px;letter-spacing:.14em;color:var(--accent);font-weight:700;margin:0 0 6px}.dialog h2{font-size:18px;margin:0}.dialog header button{width:27px;height:27px;border:0;background:transparent;color:var(--faint);display:grid;place-items:center;border-radius:5px;cursor:pointer}.dialog header button:hover{background:var(--surface-hover);color:var(--text)}label{display:block;margin-top:12px;font-size:12px;color:var(--muted)}input,select{display:block;width:100%;height:40px;box-sizing:border-box;margin-top:7px;padding:0 11px;border:1px solid var(--border-strong);border-radius:7px;background:var(--bg);color:var(--text);font:inherit;font-size:13px;outline:0}input:focus{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-dim)}footer{display:flex;justify-content:flex-end;gap:7px;border-top:1px solid var(--border);padding-top:16px;margin-top:22px}footer button{height:33px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg);color:var(--muted);font:inherit;font-size:10px;padding:0 12px;display:flex;align-items:center;gap:6px;cursor:pointer}footer .primary{background:var(--text);border-color:var(--text);color:var(--bg)}button:disabled{opacity:.45;cursor:not-allowed}
 </style>

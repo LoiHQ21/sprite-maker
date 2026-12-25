@@ -1,25 +1,30 @@
+<script module lang="ts">
+  const drafts = new Map<string, { current: string; alternate: string }>();
+</script>
+
 <script lang="ts">
   import { open, save } from "@tauri-apps/plugin-dialog";
-  import { ArrowUp, Bot, Square, Terminal, Paperclip, AlertTriangle, Check, X, WandSparkles, Clapperboard, Image, UserRound, Zap, BookImage, Crosshair, Unlock, Boxes, Languages, FileDown } from "lucide-svelte";
+  import { untrack } from "svelte";
+  import { ArrowUp, ArrowUpRight, Blocks, ChevronDown, Clapperboard, Crosshair, ImagePlus, Layers, Paperclip, Plus, Settings, SlidersHorizontal, Square, Terminal, TriangleAlert, Check, X, WandSparkles, UserRound, Zap, Boxes, Undo2, Sparkles, Bone, Box, Scan } from "lucide-svelte";
+  import { isAnimateWithoutResolvableMaster } from "$lib/rig-animation-orchestrator";
   import { api, assetUrl } from "$lib/api";
   import SpriteArtifactCard from "$lib/components/SpriteArtifactCard.svelte";
   import PackArtifactCard from "$lib/components/PackArtifactCard.svelte";
   import { contentWithoutSpriteOutputLinks, generationOutcomeOf, inferMessageGeneration, inferMessagePack, reportsGenerationFailure, reportsGenerationWarning } from "$lib/message-generations";
-  import ActiveSkillsIndicator from "$lib/components/ActiveSkillsIndicator.svelte";
   import ChatSettingsMenu from "$lib/components/ChatSettingsMenu.svelte";
   import MarkdownMessage from "$lib/components/MarkdownMessage.svelte";
   import ProviderLogo from "$lib/components/ProviderLogo.svelte";
-  import { SLASH_COMMANDS } from "$lib/generation-profiles";
-  import { type ConversationStyleId, type StylePresetId } from "$lib/style-presets";
+  import { SLASH_COMMANDS, slashCommand } from "$lib/generation-profiles";
+  import { stylePreset, type ConversationStyleId, type StylePresetId } from "$lib/style-presets";
   import type { CustomArtStyle, CustomSkill } from "$lib/library-types";
-  import { errorMessage, studioErrorCode, type Animation, type AnimationPolishMode, type Asset, type AssetPack, type ChatGenerationProfile, type Conversation, type Message, type ProviderStatus, type ReferenceImage, type SpriteGenerationMetadata } from "$lib/types";
+  import { errorMessage, studioErrorCode, type Animation, type AnimationPolishMode, type Asset, type AssetPack, type ChatGenerationProfile, type Conversation, type Message, type ProviderStatus, type ReferenceImage, type SpriteGenerationMetadata, type SpriteSlashCommand } from "$lib/types";
   import { projectNameFromPath } from "$lib/display-path";
   import { formatElapsedDuration } from "$lib/elapsed-duration";
   import type { ActiveChatRequest } from "$lib/chat-generation-finalize";
   import type { GenerationActivityEntry } from "$lib/generation-status";
   import { latestGenerationIssue, resolveGenerationProgress } from "$lib/generation-status";
 
-  let { conversation, messages, provider, availableProviders=[], imageProviders=[], customStyles=[], customSkills=[], runningRequestId, generationStartedAt, generationRequest, activity, selectedAsset, assets, animations, packs, references, activeReferenceIds, focusedReferenceId, draftPrompt="", workspacePath, workspaceStyle, conversationStyle, animationMode, generationProfile, onSend, onCancel, onClearAsset, onEditAsset, onEditAnimation, onViewPack, onExportAsset, onExportAnimation, onConversationStyle, onAnimationMode, onGenerationProfile, onProviderSwitch, onAttachReferencePaths, onAttachReferenceFiles, onFocusReference, onRemoveReference, onDraftConsumed, onLinkError, onRefinePrompt, onCancelRefine, onOpenSkills, onExportDebugLog }: {
+  let { conversation, messages, provider, availableProviders=[], imageProviders=[], customStyles=[], customSkills=[], runningRequestId, generationStartedAt, generationRequest, activity, selectedAsset, assets, animations, packs, references, activeReferenceIds, focusedReferenceId, draftPrompt="", workspacePath, workspaceStyle, conversationStyle, animationMode, generationProfile, onSend, onCancel, onClearAsset, onEditAsset, onEditAnimation, onViewPack, onExportAsset, onExportAnimation, onConversationStyle, onAnimationMode, onGenerationProfile, onProviderSwitch, onAttachReferencePaths, onAttachReferenceFiles, onFocusReference, onRemoveReference, onDraftConsumed, onLinkError, onRefinePrompt, onCancelRefine, onOpenSkills, onExportDebugLog, onSettings, onNewChat, onTurntable, onSelectAsset }: {
     conversation?: Conversation; messages: Message[]; provider?: ProviderStatus; availableProviders?:ProviderStatus[]; imageProviders?:ProviderStatus[]; runningRequestId?: string; generationStartedAt?: number; generationRequest?: ActiveChatRequest; activity: GenerationActivityEntry[]; selectedAsset?: Asset; assets: Asset[]; animations: Animation[]; packs: AssetPack[];
     references: ReferenceImage[]; activeReferenceIds: string[]; focusedReferenceId?: string;
     draftPrompt?: string; workspacePath: string;
@@ -32,9 +37,43 @@
     onRefinePrompt: (draft: string) => Promise<string>;
     onCancelRefine: (conversationId: string) => void | Promise<void>;
     onOpenSkills: () => void;
+    onSettings?: () => void;
+    onNewChat?: () => void;
+    onTurntable?: () => void;
+    onSelectAsset?: (asset: Asset | undefined) => void;
     onExportDebugLog: (path: string) => void | Promise<void>;
   } = $props();
-  let prompt = $state("");
+  // The parent keys this component by conversation, so changing chats creates
+  // a fresh composer. Unsent text lives only in this webview session.
+  const draftKey = untrack(() => conversation?.id);
+  const saved = draftKey ? drafts.get(draftKey) : undefined;
+  const initial = saved?.current ?? "";
+  let prompt = $state(slashCommand(initial) ? initial.trimStart().replace(/^\/\w+\s*/, "") : initial);
+  let alternate = $state(saved?.alternate ?? "");
+  let settings = $state<ChatSettingsMenu>();
+  let action = $state<SpriteSlashCommand | "">(slashCommand(initial) ?? "");
+  let slashIndex = $state(0);
+  let closedQuery = $state("");
+  const command = $derived(slashCommand(prompt) ?? action);
+  const outgoing = $derived(action && !slashCommand(prompt) ? `/${action} ${prompt}` : prompt);
+  const canConnect = $derived(provider?.status === "ready" || provider?.status === "detected");
+  const chatOnly = $derived(provider && !["codex", "cursor", "antigravity"].includes(provider.id)
+    && ["provider-native", "imagegen"].includes(generationProfile.imageProviderId));
+  const canAttach = $derived((provider?.capabilities.maximumReferenceImages ?? 0) > activeReferenceIds.length);
+  const style = $derived(stylePreset(conversationStyle === "inherit" ? workspaceStyle : conversationStyle, customStyles));
+  const enabledSkills = $derived(customSkills.filter(skill => skill.enabled && skill.instructions.trim()));
+  const sizes = [16,32,48,64,96,128,256,512];
+  const frameSize = $derived(generationProfile.width === generationProfile.height && sizes.includes(generationProfile.width)
+    ? String(generationProfile.width) : "current");
+  const actionLabels: Record<SpriteSlashCommand, string> = {
+    sprite: "Sprite", character: "Character", animate: "Animate", rig: "Rig", effect: "Effect", pack: "Asset pack",
+  };
+  const starters = [
+    { image: "pixel-rpg", title: "Harvest keeper", hint: "Single sprite", text: "/sprite A village farmer in a straw hat, carrying a pitchfork and a bundle of carrots. Full body, facing forward on a transparent background." },
+    { image: "cozy-chibi", title: "Tiny explorer", hint: "Character", text: "/character A cheerful explorer with lilac curls, a copper beret and a leather map satchel. Show the whole character in a relaxed standing pose." },
+    { image: "neon-synth", title: "Arcane glow", hint: "Magic effect", text: "/effect A violet spell swirling up from a glowing staff. Bright cyan sparks gather and fade in a seamless loop on a transparent background." },
+  ];
+  const sourceNeeded = $derived(isAnimateWithoutResolvableMaster(command, animationMode, outgoing, assets, selectedAsset));
   let sending = $state(false);
   let attaching = $state(false);
   let refining = $state(false);
@@ -45,7 +84,7 @@
   let textarea = $state<HTMLTextAreaElement>();
   let messagePane = $state<HTMLDivElement>();
   let slashQuery = $derived(prompt.startsWith("/") && !prompt.slice(1).includes(" ") ? prompt.slice(1).toLowerCase() : undefined);
-  let matchingCommands = $derived(slashQuery === undefined ? [] : SLASH_COMMANDS.filter(command => command.label.slice(1).startsWith(slashQuery)));
+  let matchingCommands = $derived(slashQuery === undefined || prompt === closedQuery ? [] : SLASH_COMMANDS.filter(command => command.label.slice(1).startsWith(slashQuery)));
   let activeReferences = $derived(references.filter(reference => activeReferenceIds.includes(reference.id)));
   let latestActivity = $derived(activity.at(-1)?.text ?? "Preparing the generation pipeline");
   let generationProgress = $derived(resolveGenerationProgress(generationRequest, activity, sending));
@@ -66,6 +105,8 @@
       : "",
   );
   let canStopGeneration = $derived(Boolean(runningRequestId));
+  const canSend = $derived(Boolean(conversation && canConnect && prompt.trim() && !refining && !attaching && !generationActive &&
+    !sourceNeeded && !(slashCommand(prompt) && /^\/\w+$/.test(prompt.trim())) && !matchingCommands.length));
 
   $effect(() => {
     if (!generationActive) {
@@ -79,30 +120,70 @@
     return () => window.clearInterval(interval);
   });
 
-  $effect(()=>{if(draftPrompt){prompt=draftPrompt;onDraftConsumed();requestAnimationFrame(()=>textarea?.focus());}});
+  $effect(() => {
+    if (!draftKey) return;
+    if (outgoing.trim()) drafts.set(draftKey, { current: outgoing, alternate });
+    else drafts.delete(draftKey);
+  });
+  $effect(() => {
+    if (!draftPrompt || !draftKey) return;
+    const incoming = draftPrompt;
+    untrack(() => {
+      useDraft(incoming);
+      onDraftConsumed();
+    });
+  });
   $effect(()=>{
     conversation?.id;
     messages.length;
     messages.at(-1)?.content;
     messages.at(-1)?.status;
     activity.length;
-    requestAnimationFrame(()=>{if(messagePane)messagePane.scrollTop=messagePane.scrollHeight;});
+    if (messages.length) requestAnimationFrame(()=>{if(messagePane)messagePane.scrollTop=messagePane.scrollHeight;});
   });
 
+  function useDraft(value: string) {
+    if (outgoing !== value) alternate = prompt.trim() ? outgoing : "";
+    action = slashCommand(value) ?? "";
+    prompt = action ? value.trimStart().replace(/^\/\w+\s*/,"") : value;
+    requestAnimationFrame(() => textarea?.focus());
+  }
+
   async function send() {
-    if (!prompt.trim() || sending || refining || runningRequestId) return;
-    const value = prompt;
+    if (!canSend) return;
+    const value = outgoing;
     prompt = "";
+    action = "";
+    alternate = "";
     localStartedAt = Date.now();
     sending = true;
     try { await onSend(value); }
-    catch { prompt = value; }
+    catch {
+      if (prompt.trim()) alternate = value;
+      else useDraft(value);
+    }
     finally { sending = false; }
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && matchingCommands.length) { prompt = ""; return; }
-    if (event.key === "Enter" && !event.shiftKey && !refining) { event.preventDefault(); send(); }
+    if (event.isComposing || refining) return;
+    if (matchingCommands.length) {
+      if (event.key === "Escape") { closedQuery = prompt; return; }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        slashIndex = (slashIndex + (event.key === "ArrowDown" ? 1 : -1) + matchingCommands.length) % matchingCommands.length;
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        chooseCommand(matchingCommands[slashIndex]?.id ?? matchingCommands[0].id);
+        return;
+      }
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void send();
+    }
   }
 
   async function refinePrompt() {
@@ -120,20 +201,19 @@
         if (refineGeneration !== generation) return;
         refineGeneration += 1;
       }
-      if (refineGeneration === generation) {
-        refining = false;
-      }
+      if (refineGeneration === generation) refineGeneration += 1;
+      refining = false;
       return;
     }
-    const draft = prompt.trim();
-    if (!draft || sending) return;
+    const draft = outgoing.trim();
+    if (!prompt.trim() || generationActive || !canConnect) return;
     const generation = ++refineGeneration;
     refining = true;
     try {
       const refined = await onRefinePrompt(draft);
       if (refineGeneration !== generation) return;
-      prompt = refined;
-      requestAnimationFrame(() => textarea?.focus());
+      if (refined.trim() && outgoing.trim() === draft)
+        useDraft(command && !slashCommand(refined) ? `/${command} ${refined}` : refined);
     } catch (error) {
       if (refineGeneration !== generation) return;
       if (studioErrorCode(error) === "request_cancelled") return;
@@ -155,7 +235,7 @@
   }
 
   async function paste(event: ClipboardEvent) {
-    if (refining) return;
+    if (refining || attaching) return;
     const files = Array.from(event.clipboardData?.items ?? [])
       .filter(item => item.kind === "file" && item.type.startsWith("image/"))
       .map(item => item.getAsFile())
@@ -166,10 +246,21 @@
     try { await onAttachReferenceFiles(files); } finally { attaching = false; }
   }
 
-  function chooseCommand(label: string) {
+  function chooseCommand(id: SpriteSlashCommand | "") {
     if (refining) return;
-    prompt = `${label} `;
+    if (slashCommand(prompt) || matchingCommands.length) prompt = prompt.trimStart().replace(/^\/\w*\s*/, "");
+    action = id;
     requestAnimationFrame(() => textarea?.focus());
+  }
+
+  function resize(event: Event & { currentTarget: HTMLSelectElement }) {
+    const value = event.currentTarget.value;
+    if (value === "custom") {
+      event.currentTarget.value = frameSize;
+      settings?.show("Output");
+    } else if (value !== "current") {
+      void onGenerationProfile({ ...generationProfile, quality: "custom", width: Number(value), height: Number(value) });
+    }
   }
 
   async function exportDebugLog() {
@@ -195,7 +286,7 @@
   }
 
   function commandIcon(id: string) {
-    return id === "animate" ? Clapperboard : id === "sprite" ? Image : id === "character" ? UserRound : id === "pack" ? Boxes : Zap;
+    return id === "animate" ? Clapperboard : id === "sprite" ? ImagePlus : id === "character" ? UserRound : id === "pack" ? Boxes : id === "rig" ? Bone : Zap;
   }
 
   function generationFor(message: Message): SpriteGenerationMetadata | undefined {
@@ -218,21 +309,49 @@
   }
 </script>
 
-<section class="conversation-view">
+<section class="create">
   <header>
-    <div class="chat-heading">{#if provider}<span class={`provider-mark ${provider.id}`}><ProviderLogo providerId={provider.id} label={provider.name} size={18}/></span>{/if}<div><h1>{conversation?.title ?? "Agent"}</h1><p>{provider?.name ?? "No provider selected"} · {provider?.status === "ready" ? "Ready" : provider?.status === "detected" ? "Authentication checked on first request" : "Unavailable"}</p></div></div>
-    <div class="header-actions">
-      {#if conversation}<button class="log-export" onclick={exportDebugLog} disabled={exportingLog} title="Download full chat debug log (.md)"><FileDown size={14}/><span>{exportingLog ? "Exporting…" : "Debug log"}</span></button>{/if}
-      <div class:ready={["ready","detected"].includes(provider?.status ?? "")} class="status-dot"><span></span>{provider?.status === "ready" ? "Connected" : provider?.status === "detected" ? "Detected" : "Offline"}</div>
-    </div>
+    <h1>Create</h1>
+    {#if conversation}
+      <span class="title" title={conversation.title}>{conversation.title}</span>
+      <button class="provider" onclick={() => settings?.show("Provider")} title="Choose chat provider and model">
+        {#if provider}<ProviderLogo providerId={provider.id} label={provider.name} size={15}/>{/if}
+        {provider?.name ?? "Choose provider"}
+        <i class:ready={canConnect} title={canConnect ? "Available" : "Setup needed"}></i>
+        <ChevronDown size={13}/>
+      </button>
+      {#if onNewChat}<button class="new" onclick={() => onNewChat?.()} title="New chat"><Plus size={15}/><span>New chat</span></button>{/if}
+    {/if}
   </header>
 
-  <div class="messages" bind:this={messagePane} aria-live="polite">
-    {#if !conversation}
-      <div class="blank"><Bot size={29} strokeWidth={1.35} /><h2>Start a project conversation</h2><p>Create a conversation to work with an installed AI agent in this project folder.</p></div>
-    {:else if !messages.length}
-      <div class="blank"><span class={`provider-mark hero monogram ${provider?.id ?? ""}`}><ProviderLogo providerId={provider?.id ?? "agent"} label={provider?.name} size={48}/></span><h2>Ready to make something?</h2><p>Describe a sprite, animation, or effect. {provider?.name ?? "Your selected provider"} will work directly in <strong>{projectName}</strong>.</p><div class="suggestions"><button onclick={() => prompt = "Generate a polished 4-frame 32x32 pixel-art blue knight idle animation with a transparent background."}><WandSparkles size={17}/><span><strong>Create sprites</strong><small>Characters, enemies, items, UI, and more.</small></span></button><button onclick={() => prompt = "/animate Create a smooth 6-frame run cycle for a 32x32 pixel-art forest ranger."}><Clapperboard size={17}/><span><strong>Animate</strong><small>Idle, run, attack, effects, or full loops.</small></span></button><button onclick={() => prompt = "Create a coordinated set of health, mana, and stamina potion sprites for a pixel RPG."}><Boxes size={17}/><span><strong>Build a pack</strong><small>Design a matching set for your game.</small></span></button></div><div class="blank-tip"><Paperclip size={13}/> Attach a sketch or reference image to guide the result.</div></div>
-    {:else}
+  <div class="body" class:first={!messages.length || !conversation}>
+    <div class="messages" bind:this={messagePane} aria-live="polite">
+      {#if !conversation}
+        <div class="welcome">
+          <span class="emblem"><Layers size={26}/></span>
+          <h2>Create your first sprite</h2>
+          <p>Start a chat to describe an idea or attach a sketch. Your artwork will go into {projectName}.</p>
+          <div class="buttons">
+            {#if onNewChat}<button class="primary" onclick={() => onNewChat?.()}><Plus size={15}/> New chat</button>{/if}
+            {#if !canConnect && onSettings}<button class="secondary" onclick={() => onSettings?.()}><Settings size={14}/> Set up a provider</button>{/if}
+          </div>
+          {#if onTurntable}<button class="jump" onclick={() => onTurntable?.()}><Box size={15}/> Try the turntable without a provider <ArrowUpRight size={14}/></button>{/if}
+        </div>
+      {:else if !messages.length}
+        <div class="intro">
+          <h2>What would you like to make?</h2>
+          <p>Describe your idea or start with an example. You can edit it before sending.</p>
+          <div class="examples">
+            {#each starters as item}
+              <button class="example" onclick={() => { useDraft(item.text); void onConversationStyle(item.image); }} disabled={refining} title={item.text}>
+                <img src={`/style-presets/${item.image}.webp`} alt="" />
+                <span><strong>{item.title}</strong><small>{item.hint}</small></span>
+                <ArrowUpRight size={15}/>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {:else}
       <div class="message-column">
         {#each messages as message}
           {@const packResult = inferMessagePack(message,packs)}
@@ -250,56 +369,311 @@
               {#if packResult}<PackArtifactCard pack={packResult.pack} {assets} onView={onViewPack}/>{/if}
               {#if message.status === "running"}
                 <div class="working"><span class="spinner"></span> Working in project</div>
-                {#if activity.length}<div class="activity">{#each activity.slice(-5) as entry}<div class={entry.level}><Terminal size={12} /><span>{entry.text}</span></div>{/each}</div>{/if}
-              {:else if message.status === "failed" || generationFailed}<div class="message-state"><AlertTriangle size={12} /> Failed</div>
+              {:else if message.status === "failed" || generationFailed}<div class="message-state"><TriangleAlert size={12} /> Failed</div>
               {:else if message.status === "cancelled"}<div class="message-state"><X size={12} /> Cancelled</div>
-              {:else if generationUnpublished}<div class="message-state"><AlertTriangle size={12} /> No new asset published</div>
-              {:else if generationWarning}<div class="message-state"><AlertTriangle size={12} /> Completed with warning</div>
+              {:else if generationUnpublished}<div class="message-state"><TriangleAlert size={12} /> No new asset published</div>
+              {:else if generationWarning}<div class="message-state"><TriangleAlert size={12} /> Completed with warning</div>
               {:else if message.role === "assistant"}<div class="message-state subtle"><Check size={11} /> Completed</div>{/if}
             </div>
           </article>
         {/each}
       </div>
-    {/if}
-  </div>
-
-  <div class="composer-wrap">
-    {#if activeReferenceIds.length}<div class="reference-context">{#if focusedReferenceId}<Crosshair size={12}/><span>Focused reference · {activeReferenceIds.length} attached</span><button onclick={()=>onFocusReference(undefined)}><Unlock size={11}/> Clear focus</button>{:else}<BookImage size={12}/><span>{activeReferenceIds.length} reference image{activeReferenceIds.length===1?"":"s"} attached · choose one to focus</span>{/if}</div>{/if}
-    <ActiveSkillsIndicator skills={customSkills ?? []} onOpen={onOpenSkills}/>
-    {#if selectedAsset}<div class="context-chip"><img src={assetUrl(selectedAsset.path)} alt=""/><span>Source · {selectedAsset.name}.{selectedAsset.format}</span><button onclick={onClearAsset} title="Remove asset context"><X size={11} /></button></div>{/if}
-    {#if generationActive}
-      <div class="bottom-progress" class:has-issue={Boolean(generationIssue)} class:issue-error={generationIssue?.level === "error"} aria-live="polite">
-        <div class="progress-heading"><div class="progress-title"><span class="spinner"></span><div><strong>{sending&&!runningRequestId?"Starting generation…":generationProgress.title}</strong><small>{latestActivity}</small></div></div><div class="progress-actions">{#if elapsedLabel}<span class="elapsed-time" aria-live="off">{elapsedLabel}</span>{/if}{#if canStopGeneration}<button onclick={onCancel}><Square size={10} fill="currentColor"/> Stop</button>{/if}</div></div>
-        {#if generationIssue}<div class="progress-alert" class:warning={generationIssue.level === "warning"} class:error={generationIssue.level === "error"}><AlertTriangle size={12}/><span><strong>{generationIssue.level === "error" ? "Something went wrong" : "Warning"}</strong> {generationIssue.message}</span></div>{/if}
-        <div class="frame-trail" aria-label="Sprite frames are being generated">{#each Array(8) as _, index}<span class:lit={index<generationProgress.currentIndex + 2} class:focus={index===generationProgress.currentIndex + 2} style={`--frame-delay:${index * 120}ms`}></span>{/each}</div>
-        <div class="progress-stages">{#each generationProgress.stages as stage, index}<span class:complete={generationProgress.currentIndex > index} class:current={generationProgress.currentIndex === index}><i></i>{stage.label}</span>{/each}<small>{generationProfile.frameMode==="fixed"?`${generationProfile.frames} frames`:`Up to ${generationProfile.maxFrames} frames`} · {generationProfile.width}×{generationProfile.height}</small></div>
-        {#if activity.length}<div class="progress-activity" aria-label="Generation activity">{#each activity.slice(-6) as entry}<div class={entry.level}><Terminal size={11}/><span>{entry.text}</span></div>{/each}</div>{/if}
-      </div>
-    {/if}
-    {#if conversation}
-      <div class="creation-toolbar">
-        {#key conversation.id}<ChatSettingsMenu conversationId={conversation.id} {provider} {availableProviders} {imageProviders} {workspaceStyle} {conversationStyle} {customStyles} {animationMode} {generationProfile} {projectName} disabled={Boolean(sending || runningRequestId) || !["ready","detected"].includes(provider?.status ?? "")} onProviderSwitch={onProviderSwitch} onConversationStyle={onConversationStyle} onAnimationMode={onAnimationMode} onGenerationProfile={onGenerationProfile}/>{/key}
-      </div>
-    {/if}
-    <div class="composer-anchor">
-      {#if matchingCommands.length}
-        <div class="slash-menu"><div class="slash-heading"><strong>Sprite commands</strong><span>Choose a workflow</span></div>{#each matchingCommands as command}{@const Icon=commandIcon(command.id)}<button onclick={() => chooseCommand(command.label)}><span><Icon size={15}/></span><div><strong>{command.label}</strong><p>{command.description}</p></div></button>{/each}</div>
       {/if}
-    <div class="composer" class:disabled={!["ready","detected"].includes(provider?.status ?? "")} class:refining>
-      {#if activeReferences.length}<div class="attached-images">{#each activeReferences as reference}<div class="attached-image" class:focused={reference.id===focusedReferenceId}><img src={assetUrl(reference.path)} alt={reference.name}/><span>{reference.id===focusedReferenceId?`Focused · ${reference.name}`:reference.name}</span><button class="focus" class:active={reference.id===focusedReferenceId} onclick={()=>onFocusReference(reference.id===focusedReferenceId?undefined:reference.id)} title={reference.id===focusedReferenceId?"Clear reference focus":"Focus this reference"}>{#if reference.id===focusedReferenceId}<Unlock size={10}/>{:else}<Crosshair size={10}/>{/if}</button><button class="remove" onclick={()=>onRemoveReference(reference.id)} title="Remove reference from this chat" aria-label={`Remove ${reference.name}`}><X size={11}/></button></div>{/each}</div>{/if}
-      <textarea bind:this={textarea} bind:value={prompt} onkeydown={keydown} onpaste={paste} rows="2" readonly={refining} disabled={!conversation || refining || !["ready","detected"].includes(provider?.status ?? "")} placeholder={refining ? "Refining prompt in English…" : ["ready","detected"].includes(provider?.status ?? "") ? "Ask for a sprite, paste an image, or type / for commands…" : "Open Settings to install or sign in to this provider"}></textarea>
-      <div class="composer-footer"><div class="composer-hints"><button class="attach" onclick={uploadReferences} disabled={!conversation || attaching || refining} title="Attach reference images"><Paperclip size={14}/></button><button class="attach refine" class:refining onclick={refinePrompt} disabled={!conversation || (!refining && (!prompt.trim() || sending)) || !["ready","detected"].includes(provider?.status ?? "")} title={refining ? "Cancel prompt refinement" : "Translate and refine the draft in English for precise generation"}>{#if refining}<Square size={12} fill="currentColor"/>{:else}<Languages size={14}/>{/if}</button><span>{refining?"Refining prompt… click again to cancel":attaching?"Adding image…":"Paste, refine, or attach a reference"}</span></div>
-        {#if canStopGeneration}<button class="stop" onclick={onCancel} title="Stop request"><Square size={12} fill="currentColor" /></button>{:else}<button class="send" onclick={send} disabled={!prompt.trim() || !conversation || refining || !["ready","detected"].includes(provider?.status ?? "") || sending || generationActive} title="Send message"><ArrowUp size={15} /></button>{/if}
+    </div>
+
+    {#if conversation}
+      <div class="dock">
+        {#if !canConnect}
+          <div class="notice">
+            <TriangleAlert size={15}/>
+            <span>{provider?.name ?? "Your chat provider"} needs setup. You can still draft a prompt.</span>
+            <button onclick={() => settings?.show("Provider")}>Switch provider</button>
+            {#if onSettings}<button class="secondary" onclick={() => onSettings?.()}>Set up</button>{/if}
+          </div>
+        {:else if chatOnly}
+          <div class="notice">
+            <ImagePlus size={15}/><span>Chat only. Choose an image API to create artwork.</span>
+            <button onclick={() => settings?.show("Output")}>Choose image API</button>
+          </div>
+        {/if}
+        {#if generationActive}
+          <div class="progress" aria-live="polite">
+            <div class="summary">
+              <span class="spinner"></span>
+              <strong>{sending && !runningRequestId ? "Starting…" : generationProgress.title}</strong>
+              {#if elapsedLabel}<span class="timer" aria-live="off">{elapsedLabel}</span>{/if}
+              <span class="latest" title={latestActivity}>{latestActivity}</span>
+            </div>
+            {#if generationIssue}<div class="warning"><TriangleAlert size={13}/> {generationIssue.message}</div>{/if}
+            <div class="stages">
+              {#each generationProgress.stages as stage, index}
+                <span class:complete={index < generationProgress.currentIndex} class:active={index === generationProgress.currentIndex}>{stage.label}</span>
+              {/each}
+            </div>
+            {#if activity.length}
+              <details>
+                <summary>Activity · {generationProfile.width} × {generationProfile.height} · {generationProfile.frameMode === "fixed" ? generationProfile.frames : `Up to ${generationProfile.maxFrames}`} frames</summary>
+                <div class="activity">
+                  {#each activity.slice(-6) as entry}<div class={entry.level}><Terminal size={12}/><span title={entry.text}>{entry.text}</span></div>{/each}
+                </div>
+              </details>
+            {/if}
+          </div>
+        {/if}
+
+        {#if command === "animate" || command === "rig"}
+          <div class="notice">
+            <Scan size={15}/>
+            <span>{sourceNeeded ? assets.length ? "Choose a source sprite to animate." : "Create a sprite first to use as your source." : "Source sprite"}</span>
+            {#if onSelectAsset && assets.length}
+              <select aria-label="Source sprite" value={selectedAsset?.id ?? ""} onchange={event => onSelectAsset?.(assets.find(asset => asset.id === event.currentTarget.value))}>
+                <option value="">Choose sprite…</option>
+                {#each assets as asset}<option value={asset.id}>{asset.name} · {asset.width}×{asset.height}</option>{/each}
+              </select>
+            {:else if !assets.length}
+              <button onclick={() => chooseCommand("sprite")}>Switch to sprite</button>
+            {/if}
+            {#if command === "animate"}<button onclick={() => settings?.show("Animation")}>Animation settings</button>{/if}
+          </div>
+        {/if}
+
+        <div class="composer">
+          <div class="controls">
+            <label class="choice" title="Choose what to make">
+              <Sparkles size={14}/>
+              <select aria-label="Action" value={command} disabled={refining} onchange={event => chooseCommand(event.currentTarget.value as SpriteSlashCommand | "")}>
+                <option value="">Auto</option>
+                {#each SLASH_COMMANDS as item}
+                  <option value={item.id}>{actionLabels[item.id]}</option>
+                {/each}
+              </select>
+            </label>
+            <button class="style" title="Choose an art style" onclick={() => settings?.show("Style")}>
+              {#if style.thumbnail}<img src={style.thumbnail.startsWith("/") ? style.thumbnail : assetUrl(style.thumbnail)} alt=""/>{/if}
+              <span>{style.name}</span><ChevronDown size={12}/>
+            </button>
+            <label class="choice size" title="Canvas size">
+              <select aria-label="Canvas size" value={frameSize} onchange={resize} disabled={generationActive || refining}>
+                {#if frameSize === "current"}<option value="current">{generationProfile.width} × {generationProfile.height}</option>{/if}
+                {#each sizes as size}<option value={String(size)}>{size} × {size}</option>{/each}
+                <option value="custom">Custom…</option>
+              </select>
+            </label>
+            <button class="settings" onclick={() => settings?.show()} title="Creation settings"><SlidersHorizontal size={14}/><span>Settings</span></button>
+          </div>
+          {#if activeReferences.length || selectedAsset || enabledSkills.length}
+            <div class="context">
+              {#if selectedAsset}
+                <div class="attachment" title={selectedAsset.relativePath}>
+                  <img src={assetUrl(selectedAsset.path)} alt="" />
+                  <span>Source<small>{selectedAsset.name}</small></span>
+                  <button onclick={onClearAsset} title="Clear source"><X size={13}/></button>
+                </div>
+              {/if}
+              {#each activeReferences as reference}
+                {@const focused = focusedReferenceId === reference.id}
+                <div class="attachment" class:focused title={reference.name}>
+                  <button class="focus" aria-pressed={focused} title={focused ? "Clear focus" : "Focus this reference"}
+                    onclick={() => onFocusReference(focused ? undefined : reference.id)}>
+                    <img src={assetUrl(reference.path)} alt="" />
+                    <span>{focused ? "Focused" : "Reference"}<small>{reference.name}</small></span>
+                    <Crosshair size={13}/>
+                  </button>
+                  <button onclick={() => onRemoveReference(reference.id)} aria-label={`Remove ${reference.name}`} title="Remove reference"><X size={13}/></button>
+                </div>
+              {/each}
+              {#if enabledSkills.length}
+                <button class="skills" title={enabledSkills.map(skill => skill.name).join(", ")} onclick={onOpenSkills}>
+                  <Blocks size={14}/>{enabledSkills.length} active skill{enabledSkills.length === 1 ? "" : "s"}
+                </button>
+              {/if}
+            </div>
+          {/if}
+          <div class="input">
+            {#if matchingCommands.length}
+              <div class="commands">
+                {#each matchingCommands as item, index}
+                  {@const Icon = commandIcon(item.id)}
+                  <button class:active={index === slashIndex} onclick={() => chooseCommand(item.id)}>
+                    <Icon size={15}/><strong>{item.label}</strong><span>{item.description}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+            <textarea bind:this={textarea} bind:value={prompt} aria-label="Prompt"
+              onkeydown={keydown} onpaste={paste} oninput={() => { slashIndex = 0; closedQuery = ""; }}
+              rows="3" readonly={refining} placeholder={refining ? "Refining prompt…" : command === "animate" ? "Describe how the sprite should move…" : "Describe what to create, paste an image, or type / for actions…"}></textarea>
+          </div>
+          <div class="actions">
+            <button onclick={uploadReferences} disabled={attaching || refining || !canAttach}
+              title={canAttach ? "Attach or paste a reference image" : "This provider cannot accept more images"}>
+              <Paperclip size={15}/>{attaching ? "Adding…" : "Attach"}
+            </button>
+            {#if alternate}
+              <button title={"Restore draft · " + alternate} onclick={() => useDraft(alternate)} disabled={refining}><Undo2 size={14}/> Restore draft</button>
+            {/if}
+            <span class="spacer"></span>
+            <button class="refine" onclick={refinePrompt}
+              disabled={!refining && (!prompt.trim() || !canConnect || generationActive || attaching)}
+              title={refining ? "Cancel refinement" : "Translate and refine the prompt in English before sending"}>
+              {#if refining}<Square size={11} fill="currentColor"/> Cancel refine{:else}<WandSparkles size={14}/> Refine{/if}
+            </button>
+            {#if canStopGeneration}
+              <button class="secondary" onclick={onCancel}><Square size={12} fill="currentColor"/> Stop</button>
+            {:else}
+              <button class="primary" onclick={send} disabled={!canSend} title="Send message · Enter">Send <ArrowUp size={15}/></button>
+            {/if}
+          </div>
+        </div>
+        <div class="under">
+          {#if !messages.length && onTurntable}
+            <button class="jump" onclick={() => onTurntable?.()}><Box size={14}/> Try the turntable <ArrowUpRight size={12}/></button>
+          {/if}
+          <span>Shift + Enter for a new line</span>
+        </div>
       </div>
-    </div>
-    </div>
+    {/if}
   </div>
 </section>
 
+{#if conversation}
+  <ChatSettingsMenu bind:this={settings} {provider} {availableProviders} {imageProviders}
+    {workspaceStyle} {conversationStyle} {customStyles} {animationMode} {generationProfile} {projectName}
+    disabled={generationActive || refining} {onProviderSwitch} {onConversationStyle} {onAnimationMode} {onGenerationProfile}
+    {onSettings} onExportLog={exportDebugLog} {exportingLog}/>
+{/if}
+
 <style>
-  .conversation-view{height:100%;min-width:0;display:flex;flex-direction:column;background:var(--bg)}header{height:56px;min-height:56px;box-sizing:border-box;border-bottom:1px solid var(--border);padding:0 20px;display:flex;align-items:center;justify-content:space-between}.chat-heading{display:flex;align-items:center;gap:10px;min-width:0}header h1{font-size:15px;margin:0;font-weight:650}header p{font-size:12px;color:var(--faint);margin:4px 0 0}.header-actions{display:flex;align-items:center;gap:9px}.log-export{height:30px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--muted);display:flex;align-items:center;gap:6px;padding:0 10px;font:inherit;font-size:11px;cursor:pointer}.log-export:hover:not(:disabled){border-color:var(--accent);color:var(--text)}.log-export:disabled{opacity:.55;cursor:wait}.status-dot{display:flex;align-items:center;gap:7px;color:var(--faint);font-size:12px}.status-dot span{width:7px;height:7px;background:#666;border-radius:50%}.status-dot.ready span{background:#58a978;box-shadow:0 0 0 3px #58a9781c}.provider-mark{width:30px;height:30px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--border-strong);border-radius:9px;background:#303030;line-height:1}.provider-mark.codex{background:#303030}.provider-mark.claude{background:#362a26}.provider-mark.gemini{background:#292c35}.provider-mark.grok{background:#2d2d31}.provider-mark.cursor{background:#1a1a1a}.provider-mark.antigravity{background:#1a2332}.provider-mark.compact{width:24px;height:24px;border-radius:7px}.provider-mark.hero{width:58px;height:58px;border-radius:17px;box-shadow:0 0 0 6px var(--surface)}
-  .messages{flex:1;min-width:0;min-height:0;overflow:auto;padding:30px max(28px,calc((100% - 980px)/2)) 22px}.blank{height:100%;min-height:300px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;color:var(--faint);padding:18px}.blank .monogram{width:94px;height:94px;border-radius:28px;background:transparent;border-color:#535353;color:var(--muted);box-shadow:none}.blank h2{font-size:31px;letter-spacing:-.045em;color:var(--text);margin:25px 0 10px}.blank p{font-size:14px;line-height:1.6;max-width:500px;margin:0}.blank p strong{font-weight:620;color:var(--muted)}.suggestions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:min(740px,100%);margin-top:28px}.suggestions button{min-height:86px;display:flex;align-items:flex-start;gap:10px;border:1px solid var(--border);background:transparent;color:var(--accent);font:inherit;text-align:left;border-radius:10px;padding:14px;cursor:pointer}.suggestions button:hover{border-color:#829638;color:var(--text);background:var(--surface-hover)}.suggestions button span,.suggestions button strong,.suggestions button small{display:block}.suggestions button strong{font-size:12px;color:var(--text)}.suggestions button small{margin-top:5px;font-size:10px;line-height:1.4;color:var(--faint)}.blank-tip{display:flex;align-items:center;gap:7px;margin-top:23px;font-size:11px;color:var(--faint)}.blank-tip :global(svg){color:var(--accent)}
-  .message-column{display:flex;flex-direction:column;gap:38px;width:100%;min-width:0}.message-column article{display:grid;grid-template-columns:34px minmax(0,1fr);gap:15px;width:100%;min-width:0}.avatar{width:32px;height:32px;border:1px solid var(--border-strong);border-radius:8px;display:grid;place-items:center;color:var(--muted);background:var(--surface)}article.user .avatar{border:0;background:var(--selected);font-size:12px;color:var(--muted)}.message-body{width:100%;min-width:0;max-width:850px}.message-meta{display:flex;align-items:center;gap:9px;height:32px}.message-meta strong{font-size:14px}.message-meta time{font-size:12px;color:var(--faint)}.content{display:block;width:100%;min-width:0;padding-top:7px;overflow-wrap:break-word;word-break:normal}.content :global(.markdown){display:block;width:100%;max-width:100%;min-width:0;white-space:normal;word-break:normal;overflow-wrap:break-word}.working,.message-state{font-size:12px;color:var(--muted);display:flex;gap:7px;align-items:center;margin-top:10px}.spinner{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--border-strong);border-top-color:var(--accent);animation:spin .8s linear infinite}.activity{margin-top:12px;border-left:1px solid var(--border);padding-left:12px;display:flex;flex-direction:column;gap:7px}.activity div{display:flex;gap:8px;align-items:center;color:var(--faint);font-size:12px}.activity div.warning{color:#d8b26a}.activity div.error{color:#df918c}.activity span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.failed .content{color:#df918c}.message-state.subtle{opacity:.66}@keyframes spin{to{transform:rotate(360deg)}}
-  .composer-wrap{padding:0 max(26px,calc((100% - 980px)/2)) 24px}.reference-context{height:28px;display:flex;align-items:center;gap:7px;color:var(--muted);font-size:10px;padding:0 3px}.reference-context :global(svg){color:var(--accent)}.reference-context button{margin-left:3px;border:0;background:transparent;color:var(--faint);font:inherit;font-size:10px;display:flex;align-items:center;gap:4px;cursor:pointer}.reference-context button:hover{color:var(--text)}.bottom-progress{margin-bottom:8px;padding:11px 12px 10px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);box-shadow:0 8px 26px #0002}.bottom-progress.has-issue.issue-error{border-color:#8f4f4f;box-shadow:0 8px 26px #8f4f4f33}.bottom-progress.has-issue:not(.issue-error){border-color:#8a7440}.progress-alert{display:flex;align-items:flex-start;gap:7px;margin:8px 0 2px;padding:7px 8px;border-radius:7px;font-size:10px;line-height:1.45}.progress-alert.warning{background:#3a3422;color:#e0c27a}.progress-alert.error{background:#3a2424;color:#efb0ab}.progress-alert strong{font-weight:650;margin-right:4px}.progress-activity{margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:5px;max-height:92px;overflow:auto}.progress-activity div{display:flex;gap:7px;align-items:flex-start;color:var(--faint);font-size:10px;line-height:1.35}.progress-activity div.warning{color:#d8b26a}.progress-activity div.error{color:#df918c}.progress-activity span{min-width:0}.progress-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.progress-title{min-width:0;display:flex;align-items:center;gap:9px}.progress-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}.elapsed-time{min-width:38px;font-variant-numeric:tabular-nums;font-size:11px;color:var(--muted);letter-spacing:.02em}.bottom-progress .spinner{margin:0}.bottom-progress strong,.bottom-progress small{display:block}.bottom-progress strong{font-size:11px;color:var(--text)}.bottom-progress small{font-size:10px;color:var(--faint);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bottom-progress button{height:26px;border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--muted);display:flex;align-items:center;gap:5px;padding:0 8px;font:inherit;font-size:10px;cursor:pointer}.bottom-progress button:hover{background:var(--surface-hover);color:var(--text)}.frame-trail{height:20px;margin:10px 0 8px;display:flex;align-items:center;gap:4px;overflow:hidden}.frame-trail span{width:15px;height:15px;border:1px solid var(--border-strong);border-radius:3px;background:var(--bg);opacity:.42;transform:translateY(2px);animation:frame-pulse 1.6s ease-in-out infinite;animation-delay:var(--frame-delay)}.frame-trail span.lit{background:var(--accent-dim);border-color:#83963e;opacity:.9}.frame-trail span.focus{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-dim);animation-name:frame-focus}.progress-stages{display:flex;align-items:center;gap:13px}.progress-stages>span{display:flex;align-items:center;gap:5px;color:var(--faint);font-size:10px}.progress-stages i{width:7px;height:7px;border:1px solid var(--border-strong);border-radius:50%;display:block}.progress-stages .current{color:var(--text)}.progress-stages .current i{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 3px var(--accent-dim);animation:stage-pulse 1.2s ease-in-out infinite}.progress-stages .complete{color:var(--muted)}.progress-stages .complete i{border-color:var(--accent);background:var(--accent)}.progress-stages small{margin:0 0 0 auto;font-size:9px}.creation-toolbar{height:33px;display:flex;align-items:center;padding:0 4px}.context-chip{display:inline-flex;height:34px;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);border-bottom:0;padding:0 8px 0 5px;margin-left:8px;border-radius:7px 7px 0 0;font-size:11px;color:var(--muted)}.context-chip>img{width:27px;height:27px;border-radius:4px;object-fit:contain;image-rendering:pixelated;background:var(--preview)}.context-chip button{border:0;background:transparent;color:var(--faint);display:grid;place-items:center;padding:0;cursor:pointer}.composer-anchor{position:relative}.composer{border:1px solid var(--border-strong);border-radius:16px;background:var(--composer);box-shadow:0 18px 42px #0004;overflow:hidden}.composer:focus-within{border-color:#829638;box-shadow:0 0 0 1px #b7d34b2b,0 18px 42px #0005}.composer.disabled{opacity:.7}.composer.refining textarea{color:var(--muted);cursor:default}.attach.refine.refining{color:#df918c}.attach.refine.refining:hover{color:#efb0ab;background:#3a2424}.attached-images{display:flex;gap:7px;overflow-x:auto;padding:10px 14px 0}.attached-image{position:relative;width:92px;min-width:92px;height:58px;border:1px solid var(--border);border-radius:7px;overflow:hidden;background:var(--bg)}.attached-image.focused{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-dim)}.attached-image img{width:100%;height:100%;object-fit:cover;image-rendering:auto}.attached-image span{position:absolute;left:0;right:0;bottom:0;padding:10px 5px 4px;background:linear-gradient(transparent,#000c);font-size:9px;color:white;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.attached-image button{position:absolute;top:3px;width:18px;height:18px;border:0;border-radius:4px;background:#111d;color:white;display:grid;place-items:center;cursor:pointer}.attached-image .focus{left:3px}.attached-image .focus.active{color:var(--accent)}.attached-image .remove{right:3px}.composer textarea{display:block;width:100%;box-sizing:border-box;resize:none;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:16px;line-height:1.55;padding:18px 20px 8px;min-height:94px}.composer textarea::placeholder{color:var(--faint)}.composer-footer{height:49px;display:flex;align-items:center;justify-content:space-between;padding:0 12px}.composer-hints{display:flex;align-items:center;gap:8px}.composer-hints span{font-size:11px;color:var(--faint)}.attach{width:32px;height:32px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}.attach:hover{background:var(--surface-hover);color:var(--text)}.attach:disabled{opacity:.4}.attach.refine:hover{color:var(--accent)}.send,.stop{width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:10px;cursor:pointer}.send{background:var(--accent);color:#171717}.send:disabled{opacity:.3;cursor:not-allowed}.stop{background:#a55353;color:white}@keyframes frame-pulse{0%,100%{transform:translateY(2px);opacity:.42}50%{transform:translateY(-2px);opacity:.82}}@keyframes frame-focus{0%,100%{transform:translateY(0);box-shadow:0 0 0 2px var(--accent-dim)}50%{transform:translateY(-3px);box-shadow:0 0 0 4px var(--accent-dim)}}@keyframes stage-pulse{0%,100%{box-shadow:0 0 0 3px var(--accent-dim)}50%{box-shadow:0 0 0 5px var(--accent-dim)}}
-  .slash-menu{position:absolute;z-index:31;left:0;bottom:calc(100% + 8px);width:min(500px,100%);background:var(--surface);border:1px solid var(--border-strong);border-radius:9px;box-shadow:0 18px 54px #000a;padding:6px}.slash-heading{display:flex;align-items:baseline;justify-content:space-between;padding:8px 9px 7px}.slash-heading strong{font-size:11px}.slash-heading span{font-size:10px;color:var(--faint)}.slash-menu button{width:100%;display:grid;grid-template-columns:31px minmax(0,1fr);gap:9px;align-items:center;border:0;border-radius:6px;background:transparent;color:var(--text);padding:8px;text-align:left;cursor:pointer}.slash-menu button:hover{background:var(--surface-hover)}.slash-menu button>span{width:31px;height:31px;display:grid;place-items:center;border:1px solid var(--border);border-radius:6px;color:var(--accent);background:var(--bg)}.slash-menu button strong{font-size:12px}.slash-menu button p{font-size:10px;line-height:1.4;color:var(--muted);margin:3px 0 0}
+  .create {
+    display:grid; grid-template-rows:54px minmax(0,1fr); height:100%; min-width:0; container-type:inline-size;
+    color:var(--text); background:var(--bg); font-size:13px;
+  }
+  button,select { font:inherit; font-size:12px; border:0; cursor:pointer; color:var(--muted); background:transparent; }
+  button { display:flex; align-items:center; justify-content:center; gap:7px; padding:0 10px; height:32px; border-radius:7px; }
+  button :global(svg) { flex:none; }
+  button:disabled,select:disabled { opacity:.5; cursor:default; }
+  button:hover:not(:disabled) { color:var(--text); background:var(--surface-hover); }
+  .secondary,.new,.provider { color:var(--text); background:var(--surface); border:1px solid var(--border); }
+  .primary { padding:0 14px; color:var(--bg); background:var(--accent); font-weight:650; }
+  .primary:disabled { opacity:.65; }
+  .primary:hover:not(:disabled) { background:var(--accent); color:var(--bg); filter:brightness(1.06); }
+  h1,h2,p { margin:0; }
+  h1 { font-size:16px; }
+  h2 { font-size:23px; letter-spacing:-.03em; font-weight:650; }
+  p { line-height:1.5; color:var(--muted); }
+  header,.buttons,.actions,.under,.summary,.controls,.notice,.context,.attachment,.choice,.stages {
+    display:flex; align-items:center; gap:8px;
+  }
+  header { min-width:0; border-bottom:1px solid var(--border); padding:0 22px; }
+  .title { border-left:1px solid var(--border-strong); padding-left:14px; margin-left:6px; color:var(--muted); }
+  .title,.latest,.attachment small,.style span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .provider { margin-left:auto; flex:none; }
+  .provider i { width:6px; height:6px; border-radius:50%; background:#d7984f; }
+  .provider i.ready { background:var(--accent); }
+  .new { flex:none; }
+  .body { display:flex; flex-direction:column; min-width:0; }
+  .messages { flex:1; min-height:0; overflow:auto; }
+  .message-column,.dock,.intro,.welcome { width:min(800px,calc(100% - 52px)); margin:0 auto; }
+  .dock { position:relative; padding:8px 0 14px; }
+  .first { overflow:auto; }
+  .first .messages { margin-top:auto; flex:none; overflow:visible; }
+  .first .messages:only-child { margin-bottom:auto; }
+  .first .dock { margin-bottom:auto; }
+  .welcome { text-align:center; padding:40px 0; display:grid; justify-items:center; gap:12px; }
+  .welcome p { max-width:360px; }
+  .welcome .buttons { margin-top:12px; }
+  .emblem { display:grid; place-items:center; color:var(--accent); width:58px; height:58px; border-radius:12px; background:var(--accent-dim); }
+  .intro { padding:20px 0 12px; }
+  .intro p { margin-top:6px; }
+  .examples { margin-top:20px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  .example { height:auto; display:grid; grid-template-columns:1fr auto; text-align:left; overflow:hidden;
+    background:var(--surface); border:1px solid var(--border); padding:0; gap:0; border-radius:9px; }
+  .example img { width:100%; grid-column:1/-1; height:clamp(86px,16vh,154px); object-fit:contain; background:#18181a; }
+  .example:nth-child(2) img { background:#17171a; }
+  .example:nth-child(3) img { background:#1a191c; }
+  .example span { display:grid; padding:11px 13px; gap:3px; }
+  .example strong { color:var(--text); font-size:13px; font-weight:600; }
+  .example small { font-size:11px; }
+  .example :global(svg) { margin-right:13px; }
+  .example:hover:not(:disabled) { border-color:var(--accent); }
+  .example:hover:not(:disabled) :global(svg) { color:var(--accent); }
+  .message-column { padding:28px 0; display:flex; flex-direction:column; gap:28px; min-width:0; }
+  article { display:grid; grid-template-columns:30px minmax(0,1fr); gap:12px; }
+  .avatar { width:30px; height:30px; border:1px solid var(--border); border-radius:8px; display:grid; place-items:center; color:var(--muted); background:var(--surface); }
+  .user .avatar { border:none; background:var(--selected); font-size:11px; }
+  .message-meta { display:flex; align-items:center; gap:9px; height:30px; }
+  time { font-size:11px; color:var(--faint); }
+  .content { min-width:0; padding-top:4px; overflow-wrap:anywhere; }
+  .content :global(.markdown) { font-size:14px; line-height:1.58; }
+  .working,.message-state,.warning { display:flex; gap:7px; align-items:center; margin-top:8px; font-size:11px; color:var(--muted); }
+  .message-state.subtle { color:var(--faint); }
+  .failed .message-state,.activity .error { color:#ec8f82; }
+  .spinner { width:12px; height:12px; border-radius:50%; border:2px solid var(--border-strong); border-top-color:var(--accent); animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .progress,.notice { background:var(--surface); border:1px solid var(--border); border-radius:8px; margin-bottom:8px; padding:10px 14px; font-size:12px; }
+  .summary strong { white-space:nowrap; }
+  .latest,.timer,summary { color:var(--muted); }
+  .timer { font-variant-numeric:tabular-nums; }
+  .warning { color:#dba460; }
+  .stages { margin-top:12px; font-size:10px; color:var(--faint); }
+  .stages span { flex:1; padding-top:5px; border-top:2px solid var(--border-strong); }
+  .stages .active { color:var(--text); }
+  .stages .complete,.stages .active { border-color:var(--accent); }
+  summary { margin-top:10px; cursor:pointer; font-size:11px; }
+  .activity { overflow:auto; max-height:12vh; margin-top:6px; }
+  .activity div { display:flex; gap:7px; align-items:baseline; color:var(--muted); font-size:11px; line-height:1.5; }
+  .activity span { overflow-wrap:anywhere; }
+  .notice { flex-wrap:wrap; padding:6px 9px; color:var(--muted); }
+  .notice span { flex:1; min-width:min(100%,145px); }
+  .notice button { color:var(--accent); height:28px; }
+  .notice select { max-width:min(100%,250px); }
+  .composer { background:var(--surface); padding:10px; border-radius:10px; border:1px solid var(--border-strong); }
+  .composer:focus-within { border-color:color-mix(in srgb,var(--accent) 54%,var(--border)); }
+  .controls,.actions { gap:6px; flex-wrap:wrap; }
+  .choice,.style { min-width:0; height:29px; gap:6px; background:var(--bg); color:var(--text); border-radius:6px; padding:0 8px; }
+  .choice select,.notice select { color:var(--text); height:28px; min-width:0; }
+  option { background:var(--surface); color:var(--text); }
+  .choice :global(svg) { color:var(--accent); }
+  .style { max-width:35%; }
+  .style img { width:20px; height:20px; object-fit:cover; border-radius:4px; flex:none; }
+  .settings { margin-left:auto; }
+  .context { margin:8px 3px 0; overflow-x:auto; padding-bottom:3px; }
+  .attachment { flex:none; padding:3px 4px; border-radius:7px; border:1px solid var(--border-strong); font-size:10px; color:var(--muted); gap:4px; }
+  .attachment.focused { border-color:var(--accent); background:var(--accent-dim); }
+  .attachment img { width:34px; height:34px; object-fit:contain; border-radius:4px; background:var(--bg); image-rendering:pixelated; }
+  .attachment button { padding:0 4px; height:34px; font-size:11px; text-align:left; }
+  .attachment small { display:block; max-width:100px; font-size:11px; color:var(--text); margin-top:2px; }
+  .focus[aria-pressed=true] { color:var(--accent); }
+  .skills { flex:none; }
+  .input { position:relative; }
+  textarea { display:block; width:100%; min-height:72px; height:auto; field-sizing:content; max-height:20vh; margin:8px 0; padding:5px 7px;
+    font:inherit; font-size:14px; line-height:1.55; color:var(--text); background:transparent; border:none; resize:none; }
+  textarea:focus-visible { outline:none !important; }
+  textarea::placeholder { color:var(--faint); }
+  .commands { position:absolute; z-index:1; left:-10px; bottom:100%; width:min(520px,100%); padding:6px; max-height:36vh;
+    overflow:auto; background:var(--surface); border:1px solid var(--border-strong); border-radius:9px; box-shadow:0 18px 55px #0005; }
+  .commands button { width:100%; min-height:38px; height:auto; text-align:left; justify-content:flex-start; padding:7px; }
+  .commands button.active { color:var(--text); background:var(--selected); }
+  .commands strong { flex:0 0 76px; color:var(--text); }
+  .commands span { font-size:11px; }
+  .spacer { flex:1; }
+  .under { justify-content:space-between; margin-top:7px; padding:0 2px; color:var(--faint); font-size:11px; }
+  .under span { margin-left:auto; }
+  .jump { height:26px; padding:0 4px; font-size:12px; }
+  @container (max-width:620px) {
+    header { padding:0 12px; }
+    .settings span,.new span,.example :global(svg) { display:none; }
+    .intro,.dock,.message-column,.welcome { width:calc(100% - 26px); }
+    .examples { gap:6px; }
+    .example span { padding:9px; }
+    .style { max-width:29%; }
+    .choice,.style,.settings,.actions button { padding:0 6px; }
+    .stages { flex-wrap:wrap; }
+  }
+  @media (max-height:650px) {
+    .example img { height:76px; }
+    .intro,.dock { padding-top:8px; padding-bottom:5px; }
+    .examples { margin-top:10px; }
+    textarea { min-height:58px; }
+  }
 </style>

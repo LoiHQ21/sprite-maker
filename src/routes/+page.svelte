@@ -6,17 +6,18 @@
   import { Archive, X, Trash2, FolderMinus, Pencil, RotateCcw } from "lucide-svelte";
   import ProjectSidebar from "$lib/components/ProjectSidebar.svelte";
   import ProjectDialog from "$lib/components/ProjectDialog.svelte";
-  import MediaNavigation from "$lib/components/MediaNavigation.svelte";
+  import { mainTools, moreTools } from "$lib/studio-tools";
   import SkillsLibrary from "$lib/components/SkillsLibrary.svelte";
   import ArtsLibrary from "$lib/components/ArtsLibrary.svelte";
   import UserGuide from "$lib/components/UserGuide.svelte";
-  import NoProjectView from "$lib/components/NoProjectView.svelte";
+  import StudioHome from "$lib/components/StudioHome.svelte";
   import ConversationView from "$lib/components/ConversationView.svelte";
   import AssetBrowser from "$lib/components/AssetBrowser.svelte";
   import AssetInspector from "$lib/components/AssetInspector.svelte";
   import SpriteViewer from "$lib/components/SpriteViewer.svelte";
   import ReferenceLibrary from "$lib/components/ReferenceLibrary.svelte";
   import AnimationEditor from "$lib/components/AnimationEditor.svelte";
+  import TurntableStudio from "$lib/components/TurntableStudio.svelte";
   import RigEditor from "$lib/components/RigEditor.svelte";
   import TerrainStudio from "$lib/components/TerrainStudio.svelte";
   import SpriteSheetStudio from "$lib/components/SpriteSheetStudio.svelte";
@@ -32,7 +33,7 @@
   import { api } from "$lib/api";
   import { displayPath } from "$lib/display-path";
   import { defaultImageProviderId, normalizeGenerationProfile } from "$lib/generation-profiles";
-  import { buildSpriteGroups, type SpriteGroup } from "$lib/sprite-groups";
+  import type { SpriteGroup } from "$lib/sprite-groups";
   import { animationPolishModeOption } from "$lib/animation-polish-modes";
   import { stylePreset, type ConversationStyleId, type StylePresetId } from "$lib/style-presets";
   import { type CustomArtStyle, type CustomSkill } from "$lib/library-types";
@@ -65,7 +66,7 @@
   } from "$lib/workspace-load";
 
   let loading = $state(true);
-  let bootStage = $state("Avvio di Sprite Studio…");
+  let bootStage = $state("Opening Sprite Studio…");
   let workspaces = $state<Workspace[]>([]);
   let workspace = $state<Workspace>();
   let worktrees = $state<Worktree[]>([]);
@@ -93,7 +94,10 @@
   let rigDraftAssetId = $state<string>();
   let providers = $state<ProviderStatus[]>([]);
   let defaultProvider = $state("codex");
-  let activeTab = $state("chat");
+  let activeTab = $state("home");
+  let openFolder = $state(false);
+  let turntableSource = $state<Asset>();
+  let startImport = $state(false);
   let settingsOpen = $state(false);
   let projectDialogOpen = $state(false);
   let workspaceMenu = $state(false);
@@ -146,21 +150,6 @@
   const animationAssetIds = $derived(new Set(animations.flatMap(animation => animation.frames.map(frame => frame.assetId))));
   const visibleAssets = $derived(selectedWorktree?.kind === "general" || !selectedWorktree ? assets : assets.filter(asset => worktreeAssetIds.includes(asset.id) || animationAssetIds.has(asset.id)));
   const visiblePacks = $derived(packs.filter(pack => pack.files.some(file => visibleAssets.some(asset => asset.relativePath === file))));
-  const spriteCount = $derived(buildSpriteGroups(visibleAssets, animations).length);
-  let sessionCount = $state(0);
-  async function refreshSessionCount() {
-    if (!workspace) { sessionCount = 0; return; }
-    try {
-      sessionCount = (await api.listGenerationSessions(workspace.id, activeWorktreeId())).length;
-    } catch {
-      sessionCount = 0;
-    }
-  }
-  $effect(() => {
-    if (workspace) void refreshSessionCount();
-  });
-  const mediaTabs=["sprites","references","animate","rig","sessions","terrain","vfx","sheets","packs","play"];
-  const activePrimary=$derived(activeTab==="chat"?"chat":mediaTabs.includes(activeTab)?"media":activeTab);
   function activeWorktreeId(){return worktreeQueryId(selectedWorktree);}
   function generationOptions(){return generationRequestFromProfile(generationProfile);}
   async function currentMotionPlan(){const user=messages.findLast(message=>message.role==="user");if(!user)return undefined;return api.planMotion(user.content,generationOptions()).catch(()=>undefined);}
@@ -201,7 +190,8 @@
     try {
       resetGenerationSessions();
       workspace=selected;
-      worktrees=[];sidebarConversations=[];conversations=[];selectedWorktree=undefined;selectedConversation=undefined;messages=[];selectedRigId=undefined;rigDraftAssetId=undefined;
+      activeTab="home"; selectedAsset=undefined; viewedAsset=undefined; turntableSource=undefined; packFilter="";
+      assets=[]; animations=[]; rigs=[]; packs=[]; worktrees=[];sidebarConversations=[];conversations=[];selectedWorktree=undefined;selectedConversation=undefined;messages=[];selectedRigId=undefined;rigDraftAssetId=undefined;
       const result=await fetchWorkspaceLoad(selected,preloaded,customArts,providers,()=>selection!==workspaceSelection,stage=>{
         loadStage=stage;
         onBootStage?.(startupStageLabel(stage));
@@ -212,35 +202,33 @@
       onBootStage?.(startupStageLabel("syncing generations"));
       generationManifest=await api.getGenerationManifest(selected.id).catch(()=>null);
       await reconcileGenerationManifest().catch(error=>notify(`Project opened, but the latest generation could not be reconciled: ${errorMessage(error)}`,"error"));
-      selectedAnimation=animations[0];selectedAsset=undefined;activeTab="chat";
+      selectedAnimation=animations[0];selectedAsset=undefined;activeTab="home";
       onBootStage?.(startupStageLabel("restoring chat preview"));
       await hydrateLatestGeneration().catch(error=>notify(`Project opened, but the latest chat preview could not be restored: ${errorMessage(error)}`,"error"));
       void api.scanAssets(workspace.id).then(nextAssets=>{if(selection===workspaceSelection)assets=nextAssets;}).catch(error=>notify(`Project opened, but its asset refresh could not finish: ${errorMessage(error)}`,"error"));
     } catch(error) { if(selection===workspaceSelection){workspace=undefined;notify(`Could not finish ${loadStage}: ${errorMessage(error)}`,"error");} }
   }
   async function initialLoad() {
-    const providerDetection = api.detectProviders()
+    void api.detectProviders()
       .then(value => { providers = value; })
       .catch(error => notify(`Provider detection could not finish: ${errorMessage(error)}`, "error"));
     try {
-      bootStage="Caricamento impostazioni…";
+      bootStage="Loading settings…";
       const shell=await fetchInitialShell();
       customSkills=shell.customSkills;customArts=shell.customArts;defaultProvider=shell.defaultProvider;applyTheme(shell.theme);
       workspaces=shell.snapshot.workspaces;
       if(shell.recent){
-        bootStage="Apertura progetto…";
+        bootStage="Opening project…";
         await loadWorkspace(shell.recent,shell.snapshot,stage=>bootStage=stage);
       }
     } catch(error){notify(errorMessage(error),"error");}
-    bootStage=startupStageLabel("detecting providers");
-    await providerDetection;
     loading=false;
   }
   async function acceptWorkspace(value:Workspace){await loadWorkspace(value);}
-  async function goHome(){resetGenerationSessions();workspace=undefined;worktrees=[];selectedWorktree=undefined;worktreeAssetIds=[];references=[];activeReferenceIds=[];focusedReferenceId=undefined;animationTemplates=[];packs=[];packFilter="";conversations=[];sidebarConversations=[];selectedConversation=undefined;messages=[];generationProfile=normalizeGenerationProfile(null);rigs=[];selectedRigId=undefined;rigDraftAssetId=undefined;await api.setSetting("activeWorkspaceId",null);await loadWorkspaces();}
+  async function goHome(){activeTab="home";resetGenerationSessions();workspace=undefined;worktrees=[];selectedWorktree=undefined;worktreeAssetIds=[];references=[];activeReferenceIds=[];focusedReferenceId=undefined;animationTemplates=[];packs=[];packFilter="";conversations=[];sidebarConversations=[];selectedConversation=undefined;messages=[];generationProfile=normalizeGenerationProfile(null);rigs=[];selectedRigId=undefined;rigDraftAssetId=undefined;await api.setSetting("activeWorkspaceId",null);await loadWorkspaces();}
   async function chooseWorktree(value:Worktree){selectedWorktree=value;selectedAsset=undefined;packFilter="";activeTab="chat";if(!workspace)return;const loaded=await fetchWorktreeStudio(workspace.id,value);worktreeAssetIds=loaded.worktreeAssetIds;animations=loaded.animations;rigs=loaded.rigs;references=loaded.references;conversations=chatsForWorktree(sidebarConversations,value);selectedAnimation=animations[0];selectedRigId=rigs[0]?.id;const savedConversationId=await api.getSetting(`active-conversation:${value.id}`);selectedConversation=selectSavedConversation(conversations,savedConversationId);if(selectedConversation){await chooseConversation(selectedConversation);}else{messages=[];activeReferenceIds=[];focusedReferenceId=undefined;conversationStyle="inherit";conversationAnimationMode="rig";generationProfile=normalizeGenerationProfile(null);}await api.setSetting(`active-worktree:${workspace.id}`,value.id);}
-  async function createWorktree(name:string,kind:WorktreeKind,description?:string){if(!workspace)return;creatingWorktree=true;try{const created=await api.createWorktree(workspace.id,name,kind,description);worktrees=await api.listWorktrees(workspace.id);await chooseWorktree(created);if(!conversations.length)await newConversation();worktreeDialog=false;notify(`${created.name} worktree created — its first chat is ready`);}catch(error){notify(errorMessage(error),"error");}finally{creatingWorktree=false;}}
-  async function newConversation(worktree=selectedWorktree){if(!workspace){projectDialogOpen=true;return;}if(!worktree)return;try{if(selectedWorktree?.id!==worktree.id)await chooseWorktree(worktree);selectedAsset=undefined;viewedAsset=undefined;activeReferenceIds=[];focusedReferenceId=undefined;const conversation=await api.createConversation(workspace.id,worktree.id,undefined,defaultProvider);conversations=[conversation,...conversations];sidebarConversations=[conversation,...sidebarConversations];await chooseConversation(conversation);}catch(error){notify(errorMessage(error),"error");}}
+  async function createWorktree(name:string,kind:WorktreeKind,description?:string){if(!workspace)return;creatingWorktree=true;try{const created=await api.createWorktree(workspace.id,name,kind,description);worktrees=await api.listWorktrees(workspace.id);await chooseWorktree(created);if(!conversations.length)await newConversation();worktreeDialog=false;notify(`${created.name} collection created`);}catch(error){notify(errorMessage(error),"error");}finally{creatingWorktree=false;}}
+  async function newConversation(worktree=selectedWorktree){if(!workspace){addProject(false);return;}if(!worktree)return;try{if(selectedWorktree?.id!==worktree.id)await chooseWorktree(worktree);selectedAsset=undefined;viewedAsset=undefined;activeReferenceIds=[];focusedReferenceId=undefined;const conversation=await api.createConversation(workspace.id,worktree.id,undefined,defaultProvider);conversations=[conversation,...conversations];sidebarConversations=[conversation,...sidebarConversations];await chooseConversation(conversation);}catch(error){notify(errorMessage(error),"error");}}
   async function chooseConversation(conversation:Conversation){
     const outgoing=selectedConversation;
     if(outgoing&&outgoing.id!==conversation.id){
@@ -473,9 +461,52 @@
     try {const result=await api.exportAsset(asset.id);notify(`Exported ${result.width}×${result.height} sprite`);await revealItemInDir(result.pngPath);}
     catch(error){notify(errorMessage(error),"error");}
   }
-  function selectTab(value:string){activeTab=value;}
-  function selectPrimary(value:"chat"|"media"|"skills"|"arts"|"guide"){if(value==="chat"){activeTab="chat";return;}if(value==="media"){activeTab=mediaTabs.includes(activeTab)?activeTab:"sprites";return;}activeTab=value;}
-  function selectAsset(asset:Asset){selectedAsset=asset;}
+  function addProject(existing = false) {
+    openFolder = existing;
+    projectDialogOpen = true;
+  }
+  function manageProject() {
+    if (workspace) { renameValue = workspace.name; workspaceMenu = true; }
+  }
+  let timeline = $state<ReturnType<typeof AnimationEditor>>();
+  let skeleton = $state<ReturnType<typeof RigEditor>>();
+  async function canChangeTool() {
+    const editor = timeline ?? skeleton;
+    if (!editor) return true;
+    try { return await editor.canLeave(); }
+    catch (error) { notify(errorMessage(error), "error"); return false; }
+  }
+  async function selectTab(value: string) {
+    if (value !== activeTab && !(await canChangeTool())) return;
+    if (value === "chat" && workspace && !selectedConversation) {
+      void newConversation();
+      return;
+    }
+    if (value === "sprites") packFilter = "";
+    activeTab = value;
+  }
+  async function selectCollection(tree: Worktree) {
+    try {
+      await chooseWorktree(tree);
+      activeTab = "home";
+    } catch (error) { notify(errorMessage(error), "error"); }
+  }
+  function selectAsset(asset: Asset | undefined) { selectedAsset = asset; }
+  function turnFromAsset(asset: Asset) {
+    turntableSource = asset;
+    viewedAsset = undefined;
+    activeTab = "turntable";
+  }
+  async function draftIdea(text: string, style: StylePresetId) {
+    const previous = selectedConversation?.id;
+    await newConversation();
+    if (!selectedConversation || selectedConversation.id === previous) return;
+    chatDraft = text;
+    await Promise.all([
+      changeConversationStyle(style),
+      changeGenerationProfile({ ...generationProfile, quality: "custom", width: 64, height: 64 }),
+    ]);
+  }
   function viewPack(pack:AssetPack){selectedPackId=pack.id;selectedAsset=undefined;viewedAsset=undefined;activeTab="packs";}
   function openPackFromChat(pack:AssetPack){viewPack(pack);}
   function openPackAsset(asset:Asset){selectedAsset=asset;viewedAsset=asset;}
@@ -489,6 +520,33 @@
   }
   function animateViewedAsset(asset:Asset){motionAsset=asset;}
   function rigAsset(asset:Asset,rigId?:string){const existing=rigId??rigs.find(rig=>rig.assetId===asset.id)?.id;rigDraftAssetId=asset.id;selectedRigId=existing;viewedAsset=undefined;motionAsset=undefined;activeTab="rig";notify(existing?`${asset.name} rig opened in the editor`:`${asset.name} is staged in the Rig editor — place points or ask the AI`);}
+  function importedTurntableAssets(added: Asset[]) {
+    const current = added.filter(asset => asset.workspaceId === workspace?.id);
+    assets = [...assets, ...current.filter(asset => !assets.some(a => a.id === asset.id))];
+    worktreeAssetIds = [...new Set([...worktreeAssetIds, ...current.map(asset => asset.id)])];
+  }
+  async function savedTurntable(clips: Animation[]) {
+    const first = clips[0];
+    if (!workspace || first.workspaceId !== workspace.id) return;
+    const scope = selectedWorktree?.id;
+    const fresh = await api.listAssets(first.workspaceId);
+    if (first.workspaceId !== workspace?.id) return;
+    assets = fresh;
+    if (scope !== selectedWorktree?.id || (activeWorktreeId() && first.worktreeId !== activeWorktreeId())) return;
+    worktreeAssetIds = [...new Set([...worktreeAssetIds, ...clips.flatMap(clip => clip.frames.map(f => f.assetId))])];
+    animations = [...clips, ...animations.filter(a => !clips.some(c => c.id === a.id))];
+    if (activeTab === "turntable") editAnimationFromChat(first);
+    void api.queueQualityAnalysis(first.id).catch(()=>undefined);
+    notify(clips.length === 1 ? "Animation saved" : "Saved all 8 directions to Animations");
+  }
+  async function draftTurntablePrompt(draft: string, columns: 4 | 8) {
+    if (!selectedConversation || runningRequests[selectedConversation.id]) await newConversation();
+    if (!selectedConversation) { notify("Open a chat to draft a view sheet", "error"); return; }
+    selectedAsset = undefined;
+    chatDraft = draft;
+    activeTab = "chat";
+    await changeGenerationProfile({ ...generationProfile, quality: "custom", width: columns * 64, height: (8 / columns) * 64 });
+  }
   async function rigRendered(animation:Animation,assetIds:string[]){
     if(!workspace)return;
     const loaded=await refreshWorktreeMedia(workspace.id,activeWorktreeId(),selectedWorktree?.id,assetIds);
@@ -538,8 +596,8 @@
     selectedAsset=undefined;
     if(!workspace)return;
     assets=await api.scanAssets(workspace.id);
-    animations=await api.listAnimations(workspace.id,selectedWorktree?.id);
-    rigs=await api.listRigs(workspace.id,selectedWorktree?.id);
+    animations=await api.listAnimations(workspace.id,activeWorktreeId());
+    rigs=await api.listRigs(workspace.id,activeWorktreeId());
     if(selectedWorktree)worktreeAssetIds=await api.listWorktreeAssetIds(selectedWorktree.id);
   }
   function applyTheme(value:string){theme=value;document.documentElement.dataset.theme=value;}
@@ -605,11 +663,10 @@
   onMount(()=>{
     initialLoad();
     const shortcuts=(event:KeyboardEvent)=>{
-      if(!(event.metaKey||event.ctrlKey)||event.altKey||event.shiftKey)return;
-      if(event.key.toLowerCase()==="n"){event.preventDefault();void newConversation();return;}
-      const order=["chat","sprites","references","animate","rig","terrain","vfx","sheets","packs"];
-      const tab=order[Number(event.key)-1];
-      if(tab){event.preventDefault();activeTab=tab;}
+      if(!(event.metaKey||event.ctrlKey)||event.altKey||event.shiftKey||document.querySelector("dialog[open], .backdrop, .shade"))return;
+      if(event.key.toLowerCase()==="n"){event.preventDefault();void canChangeTool().then(ok=>{if(ok)void newConversation();});return;}
+      const tab = [...mainTools, ...moreTools].find(item => item.key && item.key === event.key.toUpperCase());
+      if (tab && workspace) { event.preventDefault(); selectTab(tab.id); }
     };
     window.addEventListener("keydown",shortcuts);
     // Surface render and async failures instead of leaving a view that silently
@@ -749,45 +806,60 @@
   <StartupSplash stage={bootStage} />
 {:else}
   <main class="studio">
-    <ProjectSidebar {workspaces} {workspace} {worktrees} conversations={sidebarConversations} selectedWorktreeId={selectedWorktree?.id} selectedConversationId={selectedConversation?.id} {runningConversationIds} activeView={activePrimary} onView={selectPrimary} onProject={loadWorkspace} onAddProject={()=>projectDialogOpen=true} onConversation={chooseConversation} onNewConversation={newConversation} onRenameConversation={renameChat} onArchiveConversation={archiveChat} onDeleteConversation={deleteChat} onListArchivedConversations={listArchivedChats} onRestoreConversation={restoreArchivedChat} onSettings={()=>settingsOpen=true} onManageProject={()=>{if(workspace){renameValue=workspace.name;workspaceMenu=true;}}}/>
+    <ProjectSidebar {workspaces} {workspace} {worktrees} conversations={sidebarConversations} selectedWorktreeId={selectedWorktree?.id} selectedConversationId={selectedConversation?.id} {runningConversationIds} activeView={activeTab} onView={selectTab} onWorktree={async tree=>{if(await canChangeTool())await selectCollection(tree);}}
+      onAddWorktree={async ()=>{if(await canChangeTool())worktreeDialog=true;}}
+      onProject={async project=>{if(await canChangeTool())await loadWorkspace(project);}}
+      onAddProject={async ()=>{if(await canChangeTool())addProject();}}
+      onConversation={async conversation=>{if(await canChangeTool())await chooseConversation(conversation);}}
+      onNewConversation={async tree=>{if(await canChangeTool())await newConversation(tree);}} onRenameConversation={renameChat} onArchiveConversation={archiveChat} onDeleteConversation={deleteChat} onListArchivedConversations={listArchivedChats} onRestoreConversation={restoreArchivedChat} onSettings={()=>settingsOpen=true} onManageProject={manageProject}/>
     <section class="main-pane">
       <div class="tab-stack">
         {#if activeTab==="guide"}<UserGuide/>
         {:else if activeTab==="skills"}<SkillsLibrary skills={customSkills} onChange={saveCustomSkills}/>
         {:else if activeTab==="arts"}<ArtsLibrary arts={customArts} selected={workspaceStyle} onChange={saveCustomArts} onSelect={changeWorkspaceStyle}/>
-        {:else if !workspace}<NoProjectView onAdd={()=>projectDialogOpen=true}/>
+        {:else if !workspace || activeTab==="home"}
+          <StudioHome {workspace} {workspaces} collection={selectedWorktree} assets={visibleAssets} {animations}
+            onView={selectTab} onProject={loadWorkspace} onAdd={addProject} onManage={manageProject}
+            onImport={()=>{startImport=true;selectTab("sprites");}} onOpen={openSpriteGroup}
+            onNewChat={()=>newConversation()} onDraft={draftIdea} onCollection={()=>worktreeDialog=true}/>
         {:else if activeTab==="chat"}
-          {#key selectedConversation?.id}<ConversationView conversation={selectedConversation} {messages} provider={currentProvider} availableProviders={providers} {imageProviders} customStyles={customArts} runningRequestId={currentRequest?.id} generationStartedAt={currentRequest?.startedAt} generationRequest={currentRequest} activity={currentActivity} {selectedAsset} {assets} {animations} packs={visiblePacks} {references} {activeReferenceIds} {focusedReferenceId} draftPrompt={chatDraft} onDraftConsumed={()=>chatDraft=""} workspacePath={workspace.path} {workspaceStyle} {conversationStyle} animationMode={conversationAnimationMode} {generationProfile} onSend={send} onCancel={cancel} onClearAsset={()=>selectedAsset=undefined} onEditAsset={editAssetFromChat} onEditAnimation={editAnimationFromChat} onViewPack={openPackFromChat} onExportAsset={exportAssetFromChat} onExportAnimation={exportAnimationFromChat} onConversationStyle={changeConversationStyle} onAnimationMode={changeConversationAnimationMode} onGenerationProfile={changeGenerationProfile} onProviderSwitch={changeConversationProvider} onAttachReferencePaths={attachReferencePaths} onAttachReferenceFiles={attachReferenceFiles} onFocusReference={focusConversationReference} onRemoveReference={removeConversationReference} onLinkError={(message)=>notify(message,"error")} onRefinePrompt={refineChatPrompt} onCancelRefine={cancelRefinePrompt} onExportDebugLog={handleDebugLogExported} customSkills={customSkills} onOpenSkills={()=>selectPrimary("skills")}/>{/key}
+          {#key selectedConversation?.id}<ConversationView onSettings={()=>settingsOpen=true} onNewChat={()=>newConversation()} onTurntable={()=>selectTab("turntable")} onSelectAsset={selectAsset} conversation={selectedConversation} {messages} provider={currentProvider} availableProviders={providers} {imageProviders} customStyles={customArts} runningRequestId={currentRequest?.id} generationStartedAt={currentRequest?.startedAt} generationRequest={currentRequest} activity={currentActivity} {selectedAsset} {assets} {animations} packs={visiblePacks} {references} {activeReferenceIds} {focusedReferenceId} draftPrompt={chatDraft} onDraftConsumed={()=>chatDraft=""} workspacePath={workspace.path} {workspaceStyle} {conversationStyle} animationMode={conversationAnimationMode} {generationProfile} onSend={send} onCancel={cancel} onClearAsset={()=>selectedAsset=undefined} onEditAsset={editAssetFromChat} onEditAnimation={editAnimationFromChat} onViewPack={openPackFromChat} onExportAsset={exportAssetFromChat} onExportAnimation={exportAnimationFromChat} onConversationStyle={changeConversationStyle} onAnimationMode={changeConversationAnimationMode} onGenerationProfile={changeGenerationProfile} onProviderSwitch={changeConversationProvider} onAttachReferencePaths={attachReferencePaths} onAttachReferenceFiles={attachReferenceFiles} onFocusReference={focusConversationReference} onRemoveReference={removeConversationReference} onLinkError={(message)=>notify(message,"error")} onRefinePrompt={refineChatPrompt} onCancelRefine={cancelRefinePrompt} onExportDebugLog={handleDebugLogExported} customSkills={customSkills} onOpenSkills={()=>selectTab("skills")}/>{/key}
         {:else}
-          <div class="media-view"><MediaNavigation active={activeTab} counts={{sprites:spriteCount,references:references.length,animate:animations.length,rigs:rigs.length,packs:visiblePacks.length,sessions:sessionCount}} onSelect={selectTab}/><div class="media-content">
-            {#if activeTab==="sprites"}<AssetBrowser workspaceId={workspace.id} worktreeId={selectedWorktree?.id} {assets} {animations} packs={visiblePacks} packId={packFilter} selectedAssetId={selectedAsset?.id} onAssets={(value)=>assets=value} onSelect={selectAsset} onOpen={openSpriteGroup} onPack={(value)=>packFilter=value} onLinked={async()=>{if(selectedWorktree)worktreeAssetIds=await api.listWorktreeAssetIds(selectedWorktree.id)}} onDeleted={assetDeleted} onError={(message)=>notify(message,"error")}/>
+          <div class="media-content">
+            {#if activeTab==="sprites"}<AssetBrowser {startImport} onImportStarted={()=>startImport=false} onCreate={()=>selectTab("chat")} onTurntable={()=>selectTab("turntable")} workspaceId={workspace.id} worktreeId={selectedWorktree?.id} {assets} {animations} packs={visiblePacks} packId={packFilter} selectedAssetId={selectedAsset?.id} onAssets={(value)=>assets=value} onSelect={selectAsset} onOpen={openSpriteGroup} onPack={(value)=>packFilter=value} onLinked={async()=>{if(selectedWorktree)worktreeAssetIds=await api.listWorktreeAssetIds(selectedWorktree.id)}} onDeleted={assetDeleted} onError={(message)=>notify(message,"error")}/>
             {:else if activeTab==="references"&&selectedWorktree}<ReferenceLibrary worktreeId={selectedWorktree.id} conversationId={selectedConversation?.id} {references} activeIds={activeReferenceIds} maximumActive={currentProvider?.capabilities.maximumReferenceImages ?? 0} onReferences={(value)=>references=value} onActiveIds={(value)=>activeReferenceIds=value} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
-            {:else if activeTab==="animate"}<AnimationEditor workspaceId={workspace.id} workspacePath={workspace.path} worktreeId={activeWorktreeId()} conversationId={selectedConversation?.id} assets={visibleAssets} {animations} templates={animationTemplates} {selectedAnimation} linkedRigId={selectedRigId} active onAnimations={(value)=>animations=value} onAssetsRefresh={async()=>{if(workspace)assets=await api.scanAssets(workspace.id);}} onTemplates={(value)=>animationTemplates=value} onSelected={(value)=>selectedAnimation=value} onOpenRig={(rigId)=>{selectedRigId=rigId;activeTab="rig";}} onTemplateApplication={prepareTemplateInChat} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
-            {:else if activeTab==="rig"}<RigEditor workspaceId={workspace.id} worktreeId={activeWorktreeId()} assets={assets} {rigs} {providers} {selectedRigId} linkedAnimationNameForRig={linkedAnimationNameForRig} linkedAnimationIdForRig={linkedAnimationIdForRig} initialAssetId={rigDraftAssetId} onRigs={(value)=>rigs=value} onSelected={(id)=>{selectedRigId=id;rigDraftAssetId=undefined;}} onRendered={rigRendered} onPolish={prepareRigPolishInChat} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
+            {:else if activeTab==="animate"}<AnimationEditor bind:this={timeline} onOpenTurntable={()=>selectTab("turntable")} workspaceId={workspace.id} workspacePath={workspace.path} worktreeId={activeWorktreeId()} conversationId={selectedConversation?.id} assets={visibleAssets} {animations} templates={animationTemplates} {selectedAnimation} linkedRigId={selectedRigId} active onAnimations={(value)=>animations=value} onAssetsRefresh={async()=>{if(workspace)assets=await api.scanAssets(workspace.id);}} onTemplates={(value)=>animationTemplates=value} onSelected={(value)=>selectedAnimation=value} onOpenRig={async rigId=>{if(await canChangeTool()){selectedRigId=rigId;activeTab="rig";}}} onTemplateApplication={async application=>{if(await canChangeTool())prepareTemplateInChat(application);}} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
+            {:else if activeTab==="rig"}<RigEditor bind:this={skeleton} onImport={()=>{startImport=true;selectTab("sprites");}} onOpenTurntable={()=>selectTab("turntable")} workspaceId={workspace.id} worktreeId={activeWorktreeId()} assets={assets} {rigs} {providers} {selectedRigId} linkedAnimationNameForRig={linkedAnimationNameForRig} linkedAnimationIdForRig={linkedAnimationIdForRig} initialAssetId={rigDraftAssetId} onRigs={(value)=>rigs=value} onSelected={(id)=>{selectedRigId=id;rigDraftAssetId=undefined;}} onRendered={rigRendered} onPolish={prepareRigPolishInChat} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
+            {:else if activeTab==="turntable"}
+              {#key workspace.id + ":" + selectedWorktree?.id}
+                <TurntableStudio initialAsset={turntableSource} onConsumed={()=>turntableSource=undefined} workspaceId={workspace.id} worktreeId={selectedWorktree?.id} {assets} {animations}
+                  onImported={importedTurntableAssets} onSaved={savedTurntable} onPrompt={draftTurntablePrompt}
+                  onError={message=>notify(message,"error")}/>
+              {/key}
             {:else if activeTab==="sessions"&&workspace}<ProductionSessionsGallery workspaceId={workspace.id} worktreeId={activeWorktreeId()} {animations} onOpenAnimation={(animationId)=>{selectedAnimation=animations.find(animation=>animation.id===animationId);activeTab="animate";}} onError={(message)=>notify(message,"error")}/>
             {:else if activeTab==="terrain"&&selectedWorktree}<TerrainStudio workspaceId={workspace.id} worktreeId={selectedWorktree.id} assets={visibleAssets} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
             {:else if activeTab==="vfx"&&selectedWorktree}<VfxStudio workspaceId={workspace.id} worktreeId={selectedWorktree.id} {animations} assets={visibleAssets} active onCreated={refreshVfxAssets} onOpenSheets={openVfxSheet} onGenerate={generateVfxFromStudio} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
-            {:else if activeTab==="sheets"}<SpriteSheetStudio workspaceId={workspace.id} worktreeId={activeWorktreeId()} {animations} assets={visibleAssets} active onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
+            {:else if activeTab==="sheets"}<SpriteSheetStudio initialAnimationId={selectedAnimation?.id} onAnimate={()=>selectTab("animate")} onTurntable={()=>selectTab("turntable")} workspaceId={workspace.id} worktreeId={activeWorktreeId()} {animations} assets={visibleAssets} active onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message)}/>
             {:else if activeTab==="packs"}<PackLibrary packs={visiblePacks} assets={visibleAssets} {selectedPackId} onView={viewPack} onBack={()=>selectedPackId=""} onOpen={openPackAsset}/>
-            {:else if activeTab==="play"}<TestRoom {animations} assets={visibleAssets} {selectedAnimation} active/>{/if}
-          </div></div>
+            {:else if activeTab==="play"}<TestRoom onOpenTurntable={()=>selectTab("turntable")} {animations} assets={visibleAssets} {selectedAnimation} active/>{/if}
+          </div>
         {/if}
       </div>
     </section>
-    {#if selectedAsset && activeTab==="sprites" && workspace}<AssetInspector asset={selectedAsset} workspaceId={workspace.id} {animations} onClose={()=>selectedAsset=undefined} onChanged={updateAsset} onDeleted={assetDeleted} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message,"notice")}/>{/if}
+    {#if selectedAsset && activeTab==="sprites" && workspace}<AssetInspector onPreview={asset=>viewedAsset=asset} onRig={asset=>rigAsset(asset)} onTurntable={turnFromAsset} onAnimate={animateViewedAsset} asset={selectedAsset} workspaceId={workspace.id} {animations} onClose={()=>selectedAsset=undefined} onChanged={updateAsset} onDeleted={assetDeleted} onError={(message)=>notify(message,"error")} onNotice={(message)=>notify(message,"notice")}/>{/if}
   </main>
 {/if}
 
-{#if projectDialogOpen}<ProjectDialog onCreated={acceptWorkspace} onClose={()=>projectDialogOpen=false} onError={(message)=>notify(message,"error")}/>{/if}
+{#if projectDialogOpen}<ProjectDialog {openFolder} onCreated={acceptWorkspace} onClose={()=>projectDialogOpen=false} onError={(message)=>notify(message,"error")}/>{/if}
 {#if settingsOpen}<SettingsModal {providers} {defaultProvider} {theme} {workspaceStyle} customStyles={customArts} onDefaultProvider={changeDefaultProvider} onTheme={changeTheme} onWorkspaceStyle={changeWorkspaceStyle} onRefresh={refreshProviders} onInstallAgentProvider={installAgentProvider} onAuthenticateAgentProvider={authenticateAgentProvider} onSaveImageProvider={saveImageProvider} onDeleteImageProvider={deleteImageProvider} onTestImageProvider={testImageProvider} onClose={()=>settingsOpen=false}/>{/if}
 {#if worktreeDialog}<WorktreeDialog busy={creatingWorktree} onCreate={createWorktree} onClose={()=>worktreeDialog=false}/>{/if}
-{#if viewedAsset}<SpriteViewer asset={viewedAsset} onAnimate={animateViewedAsset} onDownload={exportAssetFromChat} onClose={()=>viewedAsset=undefined}/>{/if}
+{#if viewedAsset}<SpriteViewer onTurntable={turnFromAsset} onRig={asset=>rigAsset(asset)} asset={viewedAsset} onAnimate={animateViewedAsset} onDownload={exportAssetFromChat} onClose={()=>viewedAsset=undefined}/>{/if}
 {#if motionAsset}<MotionPromptDialog asset={motionAsset} animationMode={conversationAnimationMode} onAnimationMode={changeConversationAnimationMode} onContinue={(motion)=>prepareMotionInChat(motionAsset!,motion)} onRig={()=>rigAsset(motionAsset!,rigs.find(rig=>rig.assetId===motionAsset!.id)?.id)} onClose={()=>motionAsset=undefined}/>{/if}
 {#if workspaceMenu && workspace}<div class="backdrop" role="presentation" onclick={(event)=>event.target===event.currentTarget&&(workspaceMenu=false)}><div class="workspace-dialog"><header><div><p>PROJECT</p><h2>Manage {workspace.name}</h2></div><button onclick={()=>workspaceMenu=false}><X size={15}/></button></header><label>Name<div><input bind:value={renameValue}/><button onclick={renameWorkspace}><Pencil size={12}/>Rename</button></div></label><p class="path">{displayPath(workspace.path)}</p><div class="backup-actions"><button onclick={createBackup} disabled={backupBusy}><Archive size={13}/>{backupBusy?"Working…":"Create backup…"}</button><button onclick={restoreBackup} disabled={backupBusy}><RotateCcw size={13}/>Restore backup…</button></div><div class="danger-actions"><button onclick={()=>removeWorkspace(false)}><FolderMinus size={13}/>Remove from app</button><button onclick={()=>removeWorkspace(true)}><Trash2 size={13}/>Delete files…</button></div></div></div>{/if}
 {#if toast}<div class="toast" class:error={toast.kind==="error"}><span></span><p>{toast.message}</p><button onclick={()=>toast=undefined}><X size={12}/></button></div>{/if}
 
 <style>
-  .studio{width:100vw;height:100vh;display:flex;background:var(--bg);color:var(--text)}.main-pane{flex:1;min-width:0;height:100%;position:relative}.tab-stack{position:absolute;inset:0;overflow:hidden}.media-view{height:100%;display:grid;grid-template-rows:58px minmax(0,1fr)}.media-content{min-height:0;position:relative}.media-content>:global(*){max-width:100%}
+  .studio{width:100vw;height:100vh;display:flex;background:var(--bg);color:var(--text)}.main-pane{flex:1;min-width:0;height:100%;position:relative}.tab-stack{position:absolute;inset:0;overflow:hidden}.media-content{height:100%;min-height:0;position:relative}.media-content>:global(*){max-width:100%}
   .toast{position:fixed;right:16px;bottom:16px;z-index:70;min-width:260px;max-width:420px;min-height:40px;background:var(--surface);border:1px solid var(--border-strong);box-shadow:0 12px 34px #0006;border-radius:6px;display:grid;grid-template-columns:7px minmax(0,1fr) 24px;align-items:center;padding:0 7px}.toast>span{width:6px;height:6px;border-radius:50%;background:#5cad7b}.toast.error>span{background:#d16f69}.toast p{font-size:12px;line-height:1.4;margin:10px 8px;color:var(--text)}.toast button{border:0;background:transparent;color:var(--faint);display:grid;place-items:center;cursor:pointer}
   .backdrop{position:fixed;inset:0;background:#0009;display:grid;place-items:center;z-index:45}.workspace-dialog{width:min(430px,calc(100vw - 30px));background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 24px 70px #0009;padding:20px}.workspace-dialog header{display:flex;align-items:flex-start;justify-content:space-between}.workspace-dialog header p{font-size:10px;letter-spacing:.14em;color:var(--faint);font-weight:700;margin:0 0 7px}.workspace-dialog h2{font-size:16px;margin:0}.workspace-dialog header button{border:0;background:transparent;color:var(--faint);width:26px;height:26px;display:grid;place-items:center;cursor:pointer}.workspace-dialog label{font-size:11px;color:var(--muted);display:block;margin-top:24px}.workspace-dialog label>div{display:flex;gap:6px;margin-top:7px}.workspace-dialog input{height:31px;min-width:0;flex:1;background:var(--bg);border:1px solid var(--border-strong);border-radius:4px;color:var(--text);padding:0 8px;font-size:12px;outline:0}.workspace-dialog label button,.backup-actions button,.danger-actions button{height:31px;border:1px solid var(--border);background:var(--bg);color:var(--muted);border-radius:4px;display:flex;align-items:center;gap:6px;padding:0 9px;font:inherit;font-size:11px;cursor:pointer}.workspace-dialog .path{font-size:10px;color:var(--faint);overflow-wrap:anywhere;margin:10px 0 16px}.backup-actions{display:flex;gap:7px;padding-bottom:15px}.backup-actions button{flex:1;justify-content:center}.backup-actions button:disabled{opacity:.5;cursor:not-allowed}.danger-actions{border-top:1px solid var(--border);padding-top:15px;display:flex;justify-content:space-between}.danger-actions button:last-child{color:#cf7772}
 </style>

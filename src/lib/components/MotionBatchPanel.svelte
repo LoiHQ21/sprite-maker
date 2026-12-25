@@ -43,9 +43,11 @@
     onQueue: () => void;
   } = $props();
 
+  const queuedCount = $derived(selectedIds.filter(id => !onlyMissing || missingIds.includes(id)).length);
   const filtered = $derived(
     presets.filter(preset => {
       if (preset.category !== activeCategory) return false;
+      if (onlyMissing && !missingIds.includes(preset.id)) return false;
       if (!search.trim()) return true;
       const query = search.trim().toLowerCase();
       return preset.label.toLowerCase().includes(query) || preset.motion.includes(query);
@@ -57,12 +59,12 @@
   <strong>Motion batch</strong>
   <div class="tabs">
     {#each categories as category}
-      <button class:active={activeCategory === category} onclick={() => onCategory(category)}>{category}</button>
+      <button class:active={activeCategory === category} aria-pressed={activeCategory === category} onclick={() => onCategory(category)}>{category}</button>
     {/each}
   </div>
-  <input class="search" placeholder="Cerca motion…" value={search} oninput={(event) => onSearch(event.currentTarget.value)} />
-  <label class="check"><input type="checkbox" checked={onlyMissing} onchange={(event) => onOnlyMissing(event.currentTarget.checked)} /> Solo mancanti ({missingIds.length})</label>
-  <button class="link" type="button" disabled={!missingIds.length} onclick={onSelectAllMissing}>Seleziona tutti i mancanti</button>
+  <input class="search" type="search" placeholder="Filter this category" aria-label="Filter motion presets" value={search} oninput={(event) => onSearch(event.currentTarget.value)} />
+  <label class="check"><input type="checkbox" checked={onlyMissing} onchange={(event) => onOnlyMissing(event.currentTarget.checked)} /> Only missing motions ({missingIds.length})</label>
+  <button class="link" type="button" disabled={!missingIds.length} onclick={onSelectAllMissing}>Select all missing motions</button>
   <div class="preset-grid">
     {#each filtered as preset}
       <label class="preset-check" class:missing={missingIds.includes(preset.id)}>
@@ -70,10 +72,12 @@
         <span>{preset.label}</span>
         <small>{preset.frameCount}f</small>
       </label>
+    {:else}
+      <p>No matching motions in this category.</p>
     {/each}
   </div>
-  {#if needsConversation}<p class="warn">Motion senza facing canonico richiedono una conversazione chat per la generazione AI.</p>{/if}
-  <button class="wide" disabled={disabled || busy || active || !selectedIds.length} onclick={onQueue}>{active ? "Motion batch running…" : "Queue motion batch"}</button>
+  {#if needsConversation}<p class="warn">Start a chat to generate motions that need a new starting pose.</p>{/if}
+  <button class="wide" disabled={disabled || busy || active || !queuedCount} onclick={onQueue}>{active ? "Motion batch running…" : `Queue motion batch (${queuedCount})`}</button>
   {#if active && job}
     <article class="contract-job"><div><strong>{job.stage}</strong><span>{Math.round(job.progress * 100)}%</span></div><i><b style={`width:${job.progress * 100}%`}></b></i></article>
   {/if}
@@ -90,17 +94,47 @@
 </div>
 
 <style>
-  .motion-batch{display:flex;flex-direction:column;gap:8px;margin-top:10px;border-top:1px solid var(--border);padding-top:10px}
-  .tabs{display:flex;flex-wrap:wrap;gap:4px}.tabs button{height:22px;border:1px solid var(--border);background:var(--surface);color:var(--faint);border-radius:4px;font:inherit;font-size:9px;padding:0 6px;cursor:pointer;text-transform:capitalize}.tabs button.active{color:var(--text);border-color:var(--accent)}
-  .search{height:26px;border:1px solid var(--border);background:var(--bg);border-radius:4px;color:var(--text);font:inherit;font-size:11px;padding:0 8px}
-  .check{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:6px}
-  .link{border:0;background:transparent;color:var(--accent);font:inherit;font-size:10px;text-align:left;cursor:pointer;padding:0}.link:disabled{opacity:.4;cursor:not-allowed}
-  .preset-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-  .preset-check{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);padding:4px;border-radius:4px;border:1px solid transparent}
-  .preset-check.missing{border-color:#c89a4b33}
-  .preset-check span{flex:1}.preset-check small{color:var(--faint)}
-  .warn{font-size:10px;color:#c89a4b;margin:0}
-  .wide{height:28px;border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:4px;font:inherit;font-size:11px;cursor:pointer}
-  .contract-job{font-size:10px;color:var(--muted)}.contract-job div{display:flex;justify-content:space-between;margin-bottom:4px}.contract-job i{display:block;height:4px;background:var(--border);border-radius:2px;overflow:hidden}.contract-job b{display:block;height:100%;background:var(--accent)}
-  .batch-table{width:100%;border-collapse:collapse;font-size:9px}.batch-table th,.batch-table td{border-bottom:1px solid var(--border);padding:4px 2px;text-align:left}.batch-table small{display:block;color:var(--faint)}
+  .motion-batch {
+    display:flex;
+    flex-direction:column;
+    gap:9px;
+    margin-top:6px;
+    padding-top:12px;
+    border-top:1px solid var(--border);
+  }
+  .tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px }
+  button,.search {
+    min-width:0;
+    min-height:30px;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:7px;
+    color:var(--text);
+    font:inherit;
+    padding:5px 8px;
+  }
+  button { cursor:pointer }
+  button:enabled:hover { background:var(--surface-hover); border-color:var(--border-strong) }
+  button:disabled { opacity:.45; cursor:default }
+  .tabs button { text-transform:capitalize; color:var(--muted) }
+  .tabs button.active { color:var(--accent); background:var(--accent-dim) }
+  .search { background:var(--bg) }
+  .check,.preset-check { display:flex; align-items:center; gap:6px }
+  input[type="checkbox"] { accent-color:var(--accent); margin:0 }
+  .link { align-self:flex-start; padding:0; min-height:20px; border:none; background:transparent; color:var(--accent) }
+  .link:enabled:hover { background:none; text-decoration:underline }
+  .preset-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px }
+  .preset-check { padding:6px; border-radius:6px; border:1px solid var(--border); cursor:pointer }
+  .preset-check.missing { border-color:#c89a4b55 }
+  .preset-check span { flex:1; overflow-wrap:anywhere }
+  .preset-check small { color:var(--muted); font-size:11px }
+  p { margin:0; color:var(--muted); grid-column:1/-1 }
+  .warn { color:#e8a75b }
+  .wide { min-height:32px }
+  .contract-job div { display:flex; justify-content:space-between; margin-bottom:6px }
+  .contract-job i { display:block; height:4px; background:var(--border); border-radius:2px; overflow:hidden }
+  .contract-job b { display:block; height:100%; background:var(--accent) }
+  .batch-table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:11px }
+  .batch-table th,.batch-table td { border-bottom:1px solid var(--border); padding:4px 2px; text-align:left; overflow-wrap:anywhere }
+  .batch-table small { display:block; color:var(--muted); font-size:11px }
 </style>

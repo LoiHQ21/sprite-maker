@@ -1,10 +1,11 @@
 <script lang="ts">
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
-  import { Download, ExternalLink, Minus, Plus, Play, RotateCcw, X } from "lucide-svelte";
+  import { Box, Bone, Download, ExternalLink, Minus, Plus, Play, RotateCcw, X } from "lucide-svelte";
   import { assetUrl } from "$lib/api";
   import type { Asset } from "$lib/types";
 
-  let { asset, onAnimate, onDownload, onClose }: {
+  let { onRig, onTurntable, asset, onAnimate, onDownload, onClose }: {
+    onRig:(asset:Asset)=>void; onTurntable:(asset:Asset)=>void;
     asset: Asset;
     onAnimate: (asset: Asset) => void | Promise<void>;
     onDownload: (asset: Asset) => void | Promise<void>;
@@ -71,7 +72,9 @@
         </dl>
         <p class="path">{asset.relativePath}</p>
         <div class="actions">
-          <button class="primary" onclick={() => onAnimate(asset)}><Play size={13}/> Animate in chat</button>
+          <button class="primary" onclick={() => onAnimate(asset)}><Play size={13}/> Animate sprite</button>
+          <button onclick={()=>onRig(asset)}><Bone size={14}/> Rig this sprite</button>
+          <button onclick={()=>onTurntable(asset)}><Box size={14}/> Set turntable views</button>
           <button onclick={() => onDownload(asset)}><Download size={13}/> Download sprite</button>
           <button onclick={() => revealItemInDir(asset.path)}><ExternalLink size={13}/> Reveal on disk</button>
         </div>

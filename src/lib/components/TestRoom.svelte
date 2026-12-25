@@ -1,87 +1,315 @@
 <script lang="ts">
-  import { Gamepad2, RotateCcw, Grid3X3, Crosshair, Box, ZoomIn, Gauge } from "lucide-svelte";
+  import { ArrowRight, Box, Crosshair, Gamepad2, Grid3X3, Minus, Pause, Play, Plus, RotateCcw } from "lucide-svelte";
   import { assetUrl } from "$lib/api";
+  import { activeClip, cameraOffset, drawClearing, facingIndex, playbackOptions, type Playback } from "$lib/playground";
+  import { directions } from "$lib/turntable/volume";
   import type { Animation, Asset } from "$lib/types";
 
-  let { animations, assets, selectedAnimation, active = true }: { animations: Animation[]; assets: Asset[]; selectedAnimation?: Animation; active?: boolean } = $props();
-  let activeAnimationId = $state<string | undefined>();
-  let activeFrame = $state(0);
-  let playing = $state(true);
-  let x = $state(320); let y = $state(180);
-  let speed = $state(130); let spriteScale = $state(2); let zoom = $state(1);
-  let grid = $state(true); let pivot = $state(false); let collision = $state(false);
-  let fpsOverride = $state(0);
-  const held = new Set<string>();
+  let { animations, assets, selectedAnimation, active = true, onOpenTurntable }: {
+    animations: Animation[]; assets: Asset[]; selectedAnimation?: Animation; active?: boolean;
+    onOpenTurntable?: () => void;
+  } = $props();
 
-  $effect(() => { if (!activeAnimationId && selectedAnimation) activeAnimationId = selectedAnimation.id; });
-  let activeAnimation = $derived(animations.find(animation => animation.id === activeAnimationId) ?? selectedAnimation ?? animations[0]);
-  let currentFrame = $derived(activeAnimation?.frames[activeFrame]);
-  let currentAsset = $derived(assets.find(asset => asset.id === currentFrame?.assetId));
-  let frameOffsetX = $derived(currentFrame?.offsetX ?? 0);
-  let frameOffsetY = $derived(currentFrame?.offsetY ?? 0);
+  const options = $derived(playbackOptions(animations));
+  const sprites = $derived(new Map(assets.map(asset => [asset.id, asset])));
+  let selection = $state<string>();
+  const item = $derived(options.find(option => option.id === selection) ??
+    options.find(option => option.clips.some(clip => clip.id === selectedAnimation?.id)) ?? options[0]);
+  let facing = $state<number>();
+  let locked = $state<number | null>(null);
+  const angle = $derived(facing ?? Math.max(0, item?.clips.findIndex(clip => clip.id === selectedAnimation?.id) ?? 0));
+  const clip = $derived(activeClip(item, angle, locked));
+  const attack = $derived(options.find(entry => /attack|strike/i.test(entry.name)));
+  const dodge = $derived(options.find(entry => /dodge/i.test(entry.name)));
+
+  let playing = $state(true), phase = $state(0), fps = $state(0);
+  const count = $derived(clip?.frames.length ?? 0);
+  const index = $derived(Math.min(count - 1, Math.floor(phase * count + 1e-6)));
+  const frame = $derived(clip?.frames[index]);
+  const sprite = $derived(frame && sprites.get(frame.assetId));
+
+  let speed = $state(130), scale = $state(2), zoom = $state(1);
+  let backdrop = $state("Forest"), grid = $state(false), pivot = $state(false), bounds = $state(false);
+  let viewportWidth = $state(0), viewportHeight = $state(0);
+  let x = $state(.5), y = $state(.61);
+  let target = $state<{ x: number; y: number }>();
+  let scene = $state<HTMLButtonElement>();
+  const held = new Set<string>();
+  const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+  // Positions are fractions of the whole room. At fit the room always occupies
+  // the available space, with a consistent 360-unit vertical movement range.
+  const width = $derived(viewportWidth * zoom), height = $derived(viewportHeight * zoom);
+  const unit = $derived(height / 360);
+  // Even the largest imported frame fits at 6× scale when the room is at Fit.
+  const ratio = $derived(sprite ? Math.min(1, 60 / Math.max(sprite.width, sprite.height)) * scale * unit : 1);
+  const w = $derived((sprite?.width ?? 0) * ratio), h = $derived((sprite?.height ?? 0) * ratio);
+  const dx = $derived((frame?.offsetX ?? 0) * ratio), dy = $derived((frame?.offsetY ?? 0) * ratio);
+  const clampX = (px: number) => clamp(px, w / 2 - dx, width - w / 2 - dx);
+  const clampY = (py: number) => clamp(py, h - dy, height - dy);
+  const left = $derived(clampX(x * width));
+  const top = $derived(clampY(y * height));
 
   $effect(() => {
-    if (!active || !playing || !activeAnimation?.frames.length) return;
-    const duration = activeAnimation.frames[activeFrame]?.durationMs ?? 1000 / (fpsOverride || activeAnimation.fps);
-    const timer = window.setTimeout(() => activeFrame = activeFrame < activeAnimation.frames.length - 1 ? activeFrame + 1 : activeAnimation.looping ? 0 : activeFrame, duration);
-    return () => window.clearTimeout(timer);
+    if (!active || !playing || !clip || !frame || count <= 1) return;
+    const duration = fps ? 1000 / fps : frame.durationMs || 1000 / clip.fps;
+    const next = index + 1;
+    const timer = window.setTimeout(() => {
+      if (next < count) phase = next / count;
+      else if (clip?.looping) phase = 0;
+      else playing = false;
+    }, duration);
+    return () => clearTimeout(timer);
   });
 
-  function switchByName(fragment: string) {
-    const match = animations.find(animation => animation.name.toLowerCase().includes(fragment));
-    if (match) { activeAnimationId = match.id; activeFrame = 0; }
+  function choose(option: Playback, keepDirection = false) {
+    selection = option.id;
+    if (!keepDirection) { facing = 0; locked = null; }
+    phase = 0;
+    playing = true;
+    scene?.focus();
   }
-  function reset() { x=320;y=180;activeFrame=0;playing=true; }
+  function reset() {
+    x = .5; y = .61; phase = 0; facing = 0; locked = null; target = undefined;
+    playing = true; speed = 130; scale = 2; zoom = 1; fps = 0;
+    backdrop = "Forest"; grid = false; pivot = false; bounds = false;
+    held.clear();
+    scene?.focus();
+  }
+  function walkTo(e: MouseEvent) {
+    if (!scene || !e.detail || !width || !height) return;
+    const rect = scene.getBoundingClientRect();
+    target = { x: clampX(e.clientX - rect.left) / width, y: clampY(e.clientY - rect.top) / height };
+  }
+
   $effect(() => {
-    if (!active) { held.clear(); return; }
-    function down(event: KeyboardEvent) {
-      if ((event.target as HTMLElement)?.matches("input,select,textarea")) return;
-      const key=event.key.toLowerCase();
-      if(["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"," ","shift"].includes(key))event.preventDefault();
-      held.add(key);
-      if(key===" ")switchByName("attack"); if(key==="shift")switchByName("dodge");
+    if (!active || !item) return;
+    const movement = ["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"];
+    function down(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open], .backdrop")) return;
+      const control = e.target as HTMLElement;
+      const key = e.key.toLowerCase();
+      // Keep arrows available for sliders and selects. WASD can resume movement
+      // immediately after a change to one of the room's controls.
+      if (control.matches("input, select, textarea, [contenteditable=true]")) {
+        if (!control.matches(".playground input[type=range], .playground select") || !/^[wasd]$/.test(key)) return;
+        scene?.focus();
+      }
+      if (key === " " && control.matches("button") && control !== scene) return;
+      if (movement.includes(key)) {
+        e.preventDefault(); target = undefined; held.add(key);
+      } else if (!e.repeat) {
+        const action = key === " " ? attack : key === "shift" ? dodge : undefined;
+        if (action) { e.preventDefault(); choose(action, true); }
+      }
     }
-    function up(event: KeyboardEvent) { held.delete(event.key.toLowerCase()); }
-    window.addEventListener("keydown",down);window.addEventListener("keyup",up);
-    let last=performance.now(),frame=0;
-    function tick(now:number){const delta=Math.min((now-last)/1000,.04);last=now;let dx=0,dy=0;if(held.has("a")||held.has("arrowleft"))dx--;if(held.has("d")||held.has("arrowright"))dx++;if(held.has("w")||held.has("arrowup"))dy--;if(held.has("s")||held.has("arrowdown"))dy++;if(dx||dy){const length=Math.hypot(dx,dy);x=Math.max(20,Math.min(620,x+(dx/length)*speed*delta));y=Math.max(20,Math.min(340,y+(dy/length)*speed*delta));}frame=requestAnimationFrame(tick)}
-    frame=requestAnimationFrame(tick);
-    return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);cancelAnimationFrame(frame);};
+    const up = (e: KeyboardEvent) => held.delete(e.key.toLowerCase());
+    const stop = () => { held.clear(); target = undefined; };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", stop);
+
+    let last = performance.now(), task = 0;
+    const pressed = (a: string, b: string) => Number(held.has(a) || held.has(b));
+    function tick(now: number) {
+      const step = speed * unit * Math.min(50, now - last) / 1000;
+      last = now;
+      if ((held.size || target) && width && height) {
+        if (document.querySelector("dialog[open], .backdrop")) stop();
+        const mx = target ? target.x * width - left : pressed("d", "arrowright") - pressed("a", "arrowleft");
+        const my = target ? target.y * height - top : pressed("s", "arrowdown") - pressed("w", "arrowup");
+        const distance = Math.hypot(mx, my);
+        if (distance) {
+          facing = facingIndex(mx, my, angle);
+          const amount = target ? Math.min(1, step / distance) : step / distance;
+          const nx = clampX(left + mx * amount);
+          const ny = clampY(top + my * amount);
+          if (target && (amount === 1 || (left === nx && top === ny))) target = undefined;
+          x = nx / width;
+          y = ny / height;
+        } else target = undefined;
+      }
+      task = requestAnimationFrame(tick);
+    }
+    task = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(task); stop();
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", stop);
+    };
   });
 </script>
 
-<section class="test-room">
-  <header><div><h1>Playground harness</h1><p>Run sprites in a lightweight desktop game loop</p></div><button onclick={reset}><RotateCcw size={13}/> Reset</button></header>
-  <div class="body">
-    <aside>
-      <div class="label">PLAYBACK</div>
-      <label>Animation<select bind:value={activeAnimationId} onchange={()=>activeFrame=0}>{#each animations as animation}<option value={animation.id}>{animation.name}</option>{/each}</select></label>
-      <label><span><Gauge size={12}/> Movement speed</span><input type="range" min="40" max="300" bind:value={speed}/><small>{speed} px/s</small></label>
-      <label><span><ZoomIn size={12}/> Sprite scale</span><input type="range" min="1" max="6" step=".5" bind:value={spriteScale}/><small>{spriteScale}×</small></label>
-      <label>FPS override<select bind:value={fpsOverride}><option value={0}>Animation default</option><option value={6}>6 FPS</option><option value={8}>8 FPS</option><option value={10}>10 FPS</option><option value={12}>12 FPS</option><option value={16}>16 FPS</option><option value={24}>24 FPS</option></select></label>
-      <div class="label section">VIEW</div>
-      <button class:active={grid} onclick={()=>grid=!grid}><Grid3X3 size={13}/><span>Grid</span><small>{grid?"On":"Off"}</small></button>
-      <button class:active={pivot} onclick={()=>pivot=!pivot}><Crosshair size={13}/><span>Pivot</span><small>{pivot?"On":"Off"}</small></button>
-      <button class:active={collision} onclick={()=>collision=!collision}><Box size={13}/><span>Bounds</span><small>{collision?"On":"Off"}</small></button>
-      <label><span><ZoomIn size={12}/> Room zoom</span><input type="range" min=".75" max="1.5" step=".25" bind:value={zoom}/><small>{zoom}×</small></label>
-    </aside>
-    <div class="room-wrap">
-      <div class="room-shell">
-        <div class="room" class:grid style={`transform:scale(${zoom})`}>
-          <div class="floor-detail one"></div><div class="floor-detail two"></div><div class="floor-detail three"></div>
-          <div class="character" style={`transform:translate(${x}px,${y}px) scale(${spriteScale})`}>
-            {#if currentAsset}<img src={assetUrl(currentAsset.path)} alt="Playable character" style={`transform:translate(calc(-50% + ${frameOffsetX}px), ${frameOffsetY}px)`}/>{:else}<div class="placeholder"><Gamepad2 size={17}/></div>{/if}
-            {#if pivot}<span class="pivot"><i></i></span>{/if}{#if collision}<span class="bounds"></span>{/if}
-          </div>
+<section class="playground">
+  <header>
+    <h1>Playground</h1>
+    {#if item}
+      <select class="picker" aria-label="Animation" value={item.id} onchange={e=>choose(options[e.currentTarget.selectedIndex])}>
+        {#each options as option}
+          <option value={option.id}>{option.name}{option.clips.length===8?" · 8 directions":""}</option>
+        {/each}
+      </select>
+      <div class="zoom">
+        <button onclick={()=>zoom-=.25} disabled={zoom<=.75} aria-label="Zoom out"><Minus size={13}/></button>
+        <button onclick={()=>zoom=1} title="Fit room">{zoom===1?"Fit":Math.round(zoom*100)+"%"}</button>
+        <button onclick={()=>zoom+=.25} disabled={zoom>=1.5} aria-label="Zoom in"><Plus size={13}/></button>
+      </div>
+      <button onclick={reset}><RotateCcw size={14}/> Reset</button>
+    {/if}
+  </header>
+  {#if item && clip}
+    <div class="workspace">
+      <div class="stage">
+        <div class="viewport" bind:clientWidth={viewportWidth} bind:clientHeight={viewportHeight}>
+          <button class="scene" bind:this={scene} class:light={backdrop==="Light"} onclick={walkTo} aria-label="Click to move"
+            style:width={width+"px"} style:height={height+"px"}
+            style:left={cameraOffset(width ? left/width : .5, viewportWidth, zoom)+"px"}
+            style:top={cameraOffset(height ? (top-h/2)/height : .5, viewportHeight, zoom)+"px"}>
+            {#if backdrop==="Forest"}<canvas width="320" height="200" use:drawClearing></canvas>{/if}
+            {#if grid}<span class="grid" style:background-size={`${32*unit}px ${32*unit}px`}></span>{/if}
+            {#if target}<span class="target" style:left={target.x*100+"%"} style:top={target.y*100+"%"}></span>{/if}
+            <span class="actor" style:left={left+"px"} style:top={top+"px"}>
+              {#if sprite}
+                <img src={assetUrl(sprite.path)} alt={sprite.name} class:bounds style:width={w+"px"} style:height={h+"px"}
+                  style:left={dx-w/2+"px"} style:top={dy-h+"px"} draggable="false"/>
+              {:else}
+                <span class="missing">Missing frame {index+1}</span>
+              {/if}
+              {#if pivot}<Crosshair size={19}/>{/if}
+            </span>
+          </button>
+        </div>
+        <div class="transport">
+          <button class="play" disabled={count<2} aria-label={playing?"Pause":"Play"} onclick={()=>{
+            if (!playing && index===count-1) phase=0;
+            playing=!playing;
+          }}>{#if playing}<Pause size={14}/>{:else}<Play size={14}/>{/if}</button>
+          <strong title={clip.name}>{clip.name}</strong>
+          <input type="range" min="0" max={count-1} disabled={count===1} value={index}
+            aria-label="Frame" oninput={e=>{playing=false;phase=+e.currentTarget.value/count;}}/>
+          <span>{index+1} / {count}</span>
+        </div>
+        <div class="keys">
+          <kbd>WASD</kbd><span>Move with keys, arrows or a click</span>
+          {#if attack}<button onclick={()=>choose(attack,true)}><kbd>Space</kbd> Attack</button>{/if}
+          {#if dodge}<button onclick={()=>choose(dodge,true)}><kbd>Shift</kbd> Dodge</button>{/if}
         </div>
       </div>
-      <div class="hud"><div><kbd>WASD</kbd><span>Move</span></div><div><kbd>SPACE</kbd><span>Attack</span></div><div><kbd>SHIFT</kbd><span>Dodge</span></div><div class="playing"><span></span>{activeAnimation?.name ?? "No animation"} · frame {activeAnimation?.frames.length ? activeFrame+1 : 0}</div></div>
+      <aside>
+        {#if item.clips.length===8}
+          <h2>Facing <span>{locked===null?"Auto":"Locked"} · {directions[locked ?? angle]}</span></h2>
+          <div class="compass">
+            {#each [5,4,3,6,-1,2,7,0,1] as dir}
+              {#if dir===-1}
+                <button aria-pressed={locked===null} onclick={()=>locked=null}>Auto</button>
+              {:else}
+                {@const option = item.clips[dir]}
+                {@const first = sprites.get(option.frames[0].assetId)}
+                <button aria-label={"Lock "+directions[dir]} title={option.name} class:current={dir===(locked??angle)}
+                  aria-pressed={dir===locked} onclick={()=>locked=dir}>
+                  {#if first}<img src={assetUrl(first.path)} alt=""/>{/if}
+                  {directions[dir]}
+                </button>
+              {/if}
+            {/each}
+          </div>
+          <p>{locked===null?"Click a view to lock its direction.":"Choose Auto to follow movement."}</p>
+        {/if}
+        <h2>Playback</h2>
+        <label>Move speed <span>{speed} px/s</span><input type="range" min="40" max="300" step="10" bind:value={speed}/></label>
+        <label>Sprite scale <span>{scale}×</span><input type="range" min="1" max="6" step=".5" bind:value={scale}/></label>
+        <label>Frame rate
+          <select bind:value={fps}>
+            <option value={0}>Default · {clip.fps}</option>
+            {#each [6,8,10,12,16,20,24,30] as rate}<option value={rate}>{rate} fps</option>{/each}
+          </select>
+        </label>
+        <h2>Room</h2>
+        <label>Backdrop<select bind:value={backdrop}><option>Forest</option><option>Dark</option><option>Light</option></select></label>
+        <div class="tools">
+          <button aria-pressed={grid} onclick={()=>grid=!grid}><Grid3X3 size={15}/>Grid</button>
+          <button aria-pressed={pivot} onclick={()=>pivot=!pivot}><Crosshair size={15}/>Pivot</button>
+          <button aria-pressed={bounds} onclick={()=>bounds=!bounds}><Box size={15}/>Bounds</button>
+        </div>
+      </aside>
     </div>
-  </div>
+  {:else}
+    <div class="empty">
+      <canvas width="320" height="200" use:drawClearing></canvas>
+      <div class="card">
+        <Gamepad2 size={30}/>
+        <h2>Try your character in motion</h2>
+        <p>Save an animation in Turntable, then come back to walk around. Save all eight directions to turn as you move.</p>
+        {#if onOpenTurntable}<button onclick={onOpenTurntable}>Open Turntable <ArrowRight size={15}/></button>{/if}
+      </div>
+    </div>
+  {/if}
 </section>
 
 <style>
-  .test-room{height:100%;display:flex;flex-direction:column;background:var(--bg)}header{height:49px;box-sizing:border-box;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 14px 0 17px}header h1{font-size:12px;margin:0}header p{font-size:11px;color:var(--faint);margin:3px 0 0}header button{height:28px;border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:5px;display:flex;align-items:center;gap:6px;padding:0 9px;font:inherit;font-size:11px;cursor:pointer}.body{flex:1;min-height:0;display:grid;grid-template-columns:195px minmax(0,1fr)}aside{border-right:1px solid var(--border);background:var(--sidebar);padding:14px 12px;overflow:auto}.label{font-size:10px;font-weight:700;letter-spacing:.13em;color:var(--faint);padding:3px 3px 11px}.label.section{margin-top:22px}aside label{font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:7px;margin:0 3px 16px}aside label>span{display:flex;gap:6px;align-items:center}aside label small{font-size:10px;color:var(--faint);text-align:right;margin-top:-5px}aside select{height:27px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);font:inherit;font-size:11px;padding:0 6px;outline:0}aside input[type="range"]{accent-color:var(--accent);height:3px}aside>button{width:100%;height:29px;border:0;background:transparent;color:var(--muted);border-radius:4px;display:grid;grid-template-columns:14px 1fr auto;gap:7px;align-items:center;padding:0 6px;text-align:left;font:inherit;font-size:11px;cursor:pointer}aside>button.active,aside>button:hover{background:var(--selected);color:var(--text)}aside>button small{font-size:10px;color:var(--faint)}
-  .room-wrap{min-width:0;min-height:0;display:flex;flex-direction:column;background:#111316}.room-shell{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}.room{position:relative;width:640px;height:360px;transform-origin:center;border:1px solid #30343b;box-shadow:0 25px 70px #0008;background:#202521;overflow:hidden}.room.grid{background-color:#202521;background-image:linear-gradient(#31372f 1px,transparent 1px),linear-gradient(90deg,#31372f 1px,transparent 1px);background-size:32px 32px}.floor-detail{position:absolute;border:1px solid #394038;background:#282e27}.floor-detail.one{width:100px;height:55px;left:45px;top:44px}.floor-detail.two{width:74px;height:85px;right:62px;bottom:49px}.floor-detail.three{width:42px;height:42px;right:140px;top:55px;border-radius:50%}.character{position:absolute;left:0;top:0;width:1px;height:1px;transform-origin:center;will-change:transform}.character img{position:absolute;left:50%;bottom:0;max-width:80px;max-height:80px;image-rendering:pixelated;transform-origin:center bottom}.placeholder{position:absolute;width:30px;height:30px;left:-15px;bottom:0;background:#69786c;display:grid;place-items:center}.pivot{position:absolute;width:10px;height:10px;left:-5px;top:-5px;border:1px solid #f3be62;border-radius:50%;z-index:3}.pivot:before,.pivot:after{content:"";position:absolute;background:#f3be62}.pivot:before{width:14px;height:1px;left:-2px;top:4px}.pivot:after{width:1px;height:14px;left:4px;top:-2px}.bounds{position:absolute;width:34px;height:50px;left:-17px;bottom:0;border:1px solid #64b5df;background:#64b5df12;z-index:2}.hud{height:50px;border-top:1px solid var(--border);background:var(--sidebar);display:flex;align-items:center;padding:0 14px;gap:18px}.hud>div{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--faint)}kbd{font:inherit;font-size:10px;color:var(--muted);border:1px solid var(--border-strong);background:var(--surface);border-radius:3px;padding:3px 5px}.hud .playing{margin-left:auto}.playing>span{width:6px;height:6px;border-radius:50%;background:#5ba57a}
-  @media(max-width:1150px){.room{transform:scale(.8)!important}.body{grid-template-columns:175px minmax(0,1fr)}}
+  .playground { height:100%; display:grid; grid-template-rows:64px minmax(0,1fr); font-size:12px; color:var(--text); }
+  header, button, .zoom, .transport, .keys, label, .tools, aside h2 { display:flex; align-items:center; gap:8px; }
+  header { padding:0 20px; border-bottom:1px solid var(--border) }
+  h1, h2, p { margin:0 }
+  h1 { font-size:16px; letter-spacing:-.03em; margin-right:12px }
+  button, select { color:var(--muted); font:inherit; min-width:0; height:32px; border:1px solid var(--border); border-radius:8px; background:var(--surface); padding:0 10px; cursor:pointer; justify-content:center }
+  button:hover:enabled, select:hover { color:var(--text); border-color:var(--border-strong); background:var(--surface-hover) }
+  button:disabled, input:disabled { opacity:.45; cursor:default }
+  button[aria-pressed=true], .play { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 42%, transparent); background:var(--accent-dim) }
+  .picker { max-width:40%; width:310px; color:var(--text) }
+  .zoom { margin-left:auto; gap:0; border:1px solid var(--border); border-radius:8px; background:var(--surface) }
+  .zoom button { width:32px; height:30px; padding:0; background:transparent; border:0 }
+  .zoom button:nth-child(2) { width:50px; font-variant-numeric:tabular-nums }
+  .workspace { display:grid; grid-template-columns:minmax(0,1fr) clamp(230px,20vw,260px); min-height:0 }
+  .stage { display:grid; grid-template-rows:minmax(0,1fr) 52px auto; padding:18px 18px 14px; min-height:0; min-width:0 }
+  .viewport, .empty { position:relative; overflow:hidden; background:var(--preview); border-radius:12px }
+  .scene { position:absolute; padding:0; border:none; border-radius:0; cursor:crosshair; overflow:hidden; isolation:isolate; touch-action:manipulation; }
+  .scene, .scene:hover:enabled { background:#20252e }
+  .scene.light, .scene.light:hover:enabled { background:#e5e8ed; --grid:#464f6560 }
+  .scene:focus-visible { outline-offset:-3px }
+  canvas, .grid { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated; }
+  .grid { background-image:linear-gradient(var(--grid,#ffffff38) 1px,transparent 1px),linear-gradient(90deg,var(--grid,#ffffff38) 1px,transparent 1px) }
+  .actor { position:absolute; width:0; height:0; color:#ffcc61 }
+  .actor img { position:absolute; image-rendering:pixelated; filter:drop-shadow(0 3px 1px #10243645) }
+  .actor :global(svg) { position:absolute; left:-9px; top:-9px; filter:drop-shadow(0 1px 1px #111) }
+  .bounds { outline:1px solid #63d8ff; box-shadow:0 0 0 2px #15455e }
+  .missing, .target { position:absolute; transform:translate(-50%,-50%); white-space:nowrap; background:var(--sidebar); padding:6px 8px; border-radius:6px }
+  .target { border:2px solid #fff9; border-radius:50%; background:transparent }
+  .transport { gap:12px; font-variant-numeric:tabular-nums; color:var(--muted) }
+  .play { width:32px; padding:0; flex-shrink:0 }
+  .transport strong { max-width:38%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); font-weight:600 }
+  .transport span { min-width:45px; text-align:right }
+  .transport input { flex:1; min-width:40px }
+  input[type=range] { accent-color:var(--accent); height:5px; margin:5px 0; width:100%; cursor:pointer }
+  .keys { color:var(--muted); flex-wrap:wrap; min-height:26px }
+  .keys button { padding:0 6px; background:transparent; border:none; height:26px }
+  kbd { padding:3px 5px; border:1px solid var(--border-strong); background:var(--surface); border-radius:5px; font:inherit; font-size:11px; letter-spacing:.05em }
+  aside { padding:18px; min-height:0; overflow:auto; background:var(--sidebar); border-left:1px solid var(--border) }
+  aside h2 { justify-content:space-between; font-size:13px; padding-top:16px; margin:18px 0 13px; border-top:1px solid var(--border) }
+  aside h2:first-child { margin-top:0; padding-top:0; border:none }
+  aside span { color:var(--text); font-weight:500; font-size:12px; font-variant-numeric:tabular-nums }
+  label { justify-content:space-between; flex-wrap:wrap; margin:13px 0; color:var(--muted) }
+  select { height:31px; padding:0 7px }
+  aside select { color:var(--text); width:110px }
+  .compass { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+  .compass button { height:clamp(39px,6vh,56px); font-size:11px; padding:0; gap:2px }
+  .compass img { width:31px; height:31px; object-fit:contain; image-rendering:pixelated }
+  .compass .current { border-color:var(--accent); color:var(--accent) }
+  p { line-height:1.5; margin-top:8px; color:var(--muted) }
+  .tools { gap:5px }
+  .tools button { flex:1; height:52px; padding:0; flex-direction:column; gap:4px }
+  .empty { margin:18px; display:grid; place-items:center; isolation:isolate }
+  .empty canvas { z-index:-1; opacity:.75 }
+  .card { display:grid; justify-items:center; padding:28px; width:min(88%,390px); text-align:center; border-radius:14px; background:var(--sidebar); box-shadow:0 16px 60px #06121955 }
+  .card h2 { font-size:18px; margin-top:12px; letter-spacing:-.03em }
+  .card p { font-size:13px; margin:10px 0 18px }
+  .card button { background:var(--accent); color:var(--bg); font-weight:650; height:36px; padding:0 14px }
+  .card button:hover:enabled { background:var(--accent); color:var(--bg); filter:brightness(1.08) }
+  @media(max-height:780px) {
+    .playground { grid-template-rows:55px minmax(0,1fr) }
+    aside { padding:14px 15px }
+    aside h2 { padding-top:11px; margin:12px 0 10px }
+    label { margin:10px 0 }
+  }
 </style>

@@ -23,15 +23,19 @@
 
   let working = $state(false);
 
+  const previous = $derived(versions.find(version =>
+    version.assetId === assetId && !version.selected && version.available
+  ));
+
   async function erase() {
     if (!strokes.length) {
-      onError("Disegna almeno un tratto con il brush sulla preview");
+      onError("Brush over an area in the preview first.");
       return;
     }
     working = true;
     try {
       const result = await api.paintFrameAlpha({ assetId, strokes, mode: "erase" });
-      onNotice?.(`Gomma applicata — opachi rimasti: ${result.opaquePixelCount}`);
+      onNotice?.(`Erased the selection. ${result.opaquePixelCount} opaque pixels remain.`);
       await onApplied();
     } catch (error) {
       onError(errorMessage(error));
@@ -41,15 +45,14 @@
   }
 
   async function restoreLast() {
-    const previous = versions.find((version) => version.selected === false) ?? versions[1];
     if (!previous) {
-      onError("Nessuna versione precedente da ripristinare");
+      onError("No previous version is available.");
       return;
     }
     working = true;
     try {
       await api.restoreAssetVersion(assetId, previous.id);
-      onNotice?.("Versione precedente ripristinata");
+      onNotice?.("Restored previous version.");
       await onApplied();
     } catch (error) {
       onError(errorMessage(error));
@@ -60,12 +63,27 @@
 </script>
 
 <div class="cleanup-toolbar">
-  <button disabled={busy || working || !strokes.length} onclick={erase}><Eraser size={12} /> Applica gomma</button>
-  <button disabled={busy || working || versions.length < 2} onclick={restoreLast}><RotateCcw size={12} /> Ripristina versione</button>
+  <button disabled={busy || working || !strokes.length} onclick={erase}><Eraser size={14} /> Apply eraser</button>
+  <button disabled={busy || working || !previous} onclick={restoreLast}><RotateCcw size={14} /> Restore previous</button>
 </div>
 
 <style>
-  .cleanup-toolbar{display:flex;gap:8px;flex-wrap:wrap}
-  button{height:28px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font:inherit;font-size:10px;padding:0 10px;display:flex;align-items:center;gap:5px;cursor:pointer}
-  button:disabled{opacity:.45}
+  .cleanup-toolbar { display:flex; gap:8px; flex-wrap:wrap }
+  button {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex:auto;
+    min-height:32px;
+    gap:6px;
+    padding:5px 8px;
+    border:1px solid var(--border);
+    border-radius:7px;
+    background:var(--surface);
+    color:var(--text);
+    font:inherit;
+    cursor:pointer;
+  }
+  button:hover:enabled { background:var(--surface-hover); border-color:var(--border-strong) }
+  button:disabled { opacity:.45; cursor:default }
 </style>

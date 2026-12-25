@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, ExternalLink, Trash2, Pencil, Check, Image as ImageIcon, Layers3, Anchor, Download, Upload, RefreshCw } from "lucide-svelte";
+  import { Box, Bone, Expand, Play, X, ExternalLink, Trash2, Pencil, Check, Image as ImageIcon, Layers3, Anchor, Download, Upload, RefreshCw } from "lucide-svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { api, assetUrl } from "$lib/api";
@@ -8,7 +8,8 @@
   import { confirmAndDeleteAsset } from "$lib/asset-removal";
   import { errorMessage, type Animation, type Asset, type AssetVersion, type CharacterAnchorSummary, type CharacterProfile } from "$lib/types";
 
-  let { asset, workspaceId, animations, onClose, onChanged, onDeleted, onError, onNotice }: {
+  let { onPreview, onAnimate, onRig, onTurntable, asset, workspaceId, animations, onClose, onChanged, onDeleted, onError, onNotice }: {
+    onPreview:(asset:Asset)=>void; onAnimate:(asset:Asset)=>void; onRig:(asset:Asset)=>void; onTurntable:(asset:Asset)=>void;
     asset: Asset; workspaceId: string; animations: Animation[]; onClose: () => void; onChanged: (asset: Asset) => void; onDeleted: () => void; onError: (message: string) => void; onNotice?: (message: string) => void;
   } = $props();
   let editing = $state(false);
@@ -108,9 +109,15 @@
         {:else}<div><h2>{asset.name}</h2><p>{asset.category}</p></div><button onclick={() => {name=asset.name;editing=true;}} title="Rename asset"><Pencil size={12} /></button>{/if}
       </div>
     </section>
+    <section class="quick">
+      <button class="wide" onclick={()=>onPreview(asset)}><Expand size={14}/> Full preview</button>
+      <button class="wide" onclick={()=>onAnimate(asset)}><Play size={14}/> Animate</button>
+      <button class="wide" onclick={()=>onRig(asset)}><Bone size={14}/> Rig this sprite</button>
+      <button class="wide" onclick={()=>onTurntable(asset)}><Box size={14}/> Set turntable views</button>
+    </section>
     <section><h3>FILE</h3><dl><div><dt>Dimensions</dt><dd>{asset.width} × {asset.height} px</dd></div><div><dt>Format</dt><dd>{asset.format.toUpperCase()}</dd></div><div><dt>Size</dt><dd>{formatBytes(asset.fileSize)}</dd></div><div><dt>Transparency</dt><dd>{asset.hasAlpha ? "Alpha channel" : "Opaque"}</dd></div></dl></section>
     <section><h3>LOCATION</h3><p class="path">{asset.relativePath}</p><button class="wide" onclick={() => revealItemInDir(asset.path)}><ExternalLink size={12} /> Reveal on disk</button></section>
-    <section><h3>PIPELINE</h3><button class="wide anchor" onclick={() => promoteDialogOpen = true} disabled={busy}><Anchor size={12} /> Set as character anchor</button>
+    <section><h3>CHARACTER SETUP</h3><button class="wide anchor" onclick={() => promoteDialogOpen = true} disabled={busy}><Anchor size={12} /> Set as character anchor</button>
       {#if anchorSummary?.facing}<p class="facing-badge">Facing <strong>{anchorSummary.facing?.toUpperCase()}</strong>{#if anchorSummary.facingStatus} · {anchorSummary.facingStatus}{/if}{#if anchorSummary.facingConfidence} · {Math.round(anchorSummary.facingConfidence * 100)}%{/if}</p>{/if}
       {#if anchorSummary && anchorSummary.facing !== "w" && anchorSummary.view !== "top_down"}<button class="wide" onclick={flipToCanonical} disabled={busy}>Flip to canonical (W)</button>{/if}
       <p class="muted">Promoted anchors define canvas size and foot baseline for follow-up animations.</p></section>
@@ -140,4 +147,5 @@
 <style>
   .inspector{width:264px;min-width:264px;height:100%;border-left:1px solid var(--border);background:var(--sidebar);display:flex;flex-direction:column}.inspector>header{height:49px;box-sizing:border-box;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 13px;font-size:12px;color:var(--muted)}header>div{display:flex;gap:7px;align-items:center}header button,.name-row button{border:0;background:transparent;color:var(--faint);width:26px;height:26px;display:grid;place-items:center;border-radius:4px;cursor:pointer}header button:hover,.name-row button:hover{background:var(--surface-hover);color:var(--text)}.scroll{overflow:auto;flex:1}.preview{height:210px;display:grid;place-items:center;background-color:var(--preview);background-image:linear-gradient(45deg,var(--checker) 25%,transparent 25%),linear-gradient(-45deg,var(--checker) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,var(--checker) 75%),linear-gradient(-45deg,transparent 75%,var(--checker) 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;border-bottom:1px solid var(--border)}.preview img{max-width:86%;max-height:86%;object-fit:contain;image-rendering:pixelated}
   section{padding:14px;border-bottom:1px solid var(--border)}.name-row{display:flex;justify-content:space-between;align-items:center;gap:6px}.name-row h2{font-size:12px;margin:0;font-weight:600;overflow-wrap:anywhere}.name-row p{font-size:11px;color:var(--faint);margin:3px 0 0;text-transform:capitalize}.name-row input{min-width:0;flex:1;height:27px;border:1px solid var(--accent);background:var(--bg);border-radius:4px;color:var(--text);font:inherit;font-size:12px;padding:0 7px;outline:0}h3{font-size:10px;letter-spacing:.14em;color:var(--faint);margin:0 0 11px}dl{margin:0;display:flex;flex-direction:column;gap:9px}dl div{display:flex;justify-content:space-between;gap:10px;font-size:11px}dt{color:var(--faint)}dd{margin:0;color:var(--muted);text-align:right}.path{font-size:11px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere;margin:0 0 10px}.wide{height:28px;width:100%;border:1px solid var(--border);background:var(--surface);color:var(--muted);border-radius:4px;display:flex;gap:6px;align-items:center;justify-content:center;font:inherit;font-size:11px;cursor:pointer}.wide:hover{color:var(--text);border-color:var(--border-strong)}.wide.anchor{border-color:var(--accent);color:var(--text)}.facing-badge{font-size:11px;color:var(--muted);margin:8px 0 0}.facing-badge strong{color:var(--text)}.used-list{display:flex;flex-direction:column;gap:8px}.used-list div{display:grid;grid-template-columns:13px minmax(0,1fr) auto;align-items:center;gap:5px;font-size:11px;color:var(--muted)}.used-list small{font-size:10px;color:var(--faint)}.version-list{display:flex;flex-direction:column;gap:5px}.version-list>div{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:6px;align-items:center;padding:6px;border:1px solid var(--border);border-radius:4px;color:var(--muted)}.version-list>div.selected{border-color:var(--accent);background:var(--accent-dim)}.version-list span{font-size:10px;color:var(--faint)}.version-list strong{font-size:10px;font-weight:600;text-transform:capitalize}.version-list small{font-size:9px;color:var(--faint)}.muted{font-size:11px;line-height:1.5;color:var(--faint);margin:0}.profile{margin:0 0 10px;display:flex;flex-direction:column;gap:8px}.profile div{display:flex;justify-content:space-between;gap:8px;font-size:11px}.profile dt{color:var(--faint)}.profile dd{margin:0;color:var(--muted);text-align:right;overflow-wrap:anywhere}.palette-row{display:flex;gap:4px;justify-content:flex-end}.palette-row span{width:12px;height:12px;border:1px solid var(--border);border-radius:2px;display:inline-block}.danger{border-bottom:0}.danger button{border:0;background:transparent;color:#c56f6b;font:inherit;font-size:11px;display:flex;align-items:center;gap:7px;padding:4px;cursor:pointer}
+  .quick {display:grid; gap:6px;} .quick button.wide {margin:0;height:32px;font-size:12px;}
 </style>
