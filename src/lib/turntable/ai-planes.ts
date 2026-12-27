@@ -47,6 +47,22 @@ export function registerPlanes(view: Raster, visible: Int32Array, planes: Int32A
     if (p + width < count) assign(p+width, owner[p]);
   }
 
+  // A toe beside a narrow gap can inherit the other boot's plane. If its
+  // only edge-connected neighbours are on the opposite leg, keep it with
+  // them so separating the feet cannot leave a floating pixel.
+  const original = owner.slice();
+  for (let p = 0; p < count; ++p) {
+    if (original[p] < 4 || data[p*4+3] < 128) continue;
+    const opposite = original[p] === 4 ? 5 : 4;
+    let adjacent = 0;
+    for (const q of [p-1,p+1,p-width,p+width]) {
+      if (q < 0 || q >= count || Math.abs(q % width - p % width) > 1 || data[q*4+3] < 128) continue;
+      if (original[q] === original[p]) { adjacent = 0; break; }
+      if (original[q] === opposite) adjacent++;
+    }
+    if (adjacent >= 2) owner[p] = opposite;
+  }
+
   const output = planes.map(() => new Int32Array(count).fill(-1));
   for (let p = 0; p < count; p++) {
     if (data[p*4+3] < 128) continue;

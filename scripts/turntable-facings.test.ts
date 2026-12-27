@@ -26,6 +26,30 @@ function bounds(view: Raster, test: (p: number) => boolean) {
 }
 
 describe("one-image facings", () => {
+  test("a contrasting cap stops above the rear hair and outlined jacket seams do not turn into stripes", () => {
+    const width = 60, height = 92, data = new Uint8ClampedArray(width * height * 4);
+    const ink = 0x281831, cap = 0xf1c02f, hair = 0x552a63, jacket = 0x277d7a;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const d = Math.abs(x - 29.5);
+      const half = y < 29 ? 16 : y < 32 ? 6 : y < 60 ? 19 : 10;
+      if (d > half || (y >= 60 && d < 2)) continue;
+      const rim = d > half - 1;
+      const color = rim ? (y%4 ? ink : 0x291934)
+        : y < 10 ? cap
+        : y < 32 ? (d > 9 ? hair : 0xfab379)
+        : y >= 60 ? 0x334466
+        : d > 7 && d < 10 && y%2 ? ink : jacket;
+      data.set([color >> 16, color >> 8 & 255, color & 255, 255], (y * width + x) * 4);
+    }
+    const { views } = synthesize({width,height,data});
+    for (const i of [2,3,4,5,6]) {
+      expect(pixelsOf(views[i],cap).some(p => Math.floor(p/width) >= 10)).toBe(false);
+      expect(pixelsOf(views[i],hair).length).toBeGreaterThan(100);
+    }
+    const back = new Set(pixelsOf(views[4],jacket));
+    for (let y = 38; y < 52; y++) expect(back.has(y*width+30)).toBe(true);
+  });
+
   test("an asymmetric, non-square front stays exact, and every opaque pixel retains its original index", () => {
     const front = ranger();
     const original = front.data.slice();

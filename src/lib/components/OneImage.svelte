@@ -28,7 +28,17 @@
   let prepared = $state.raw<Sources>([]);
   let draft = $state.raw<SingleSetup>();
   let undo = $state.raw<SingleSetup>();
+  let initialDraft: SingleSetup | undefined;
+  let discard = $state<"close" | "change">();
+  let notes = $state("");
+  // Save the cut and its origin together. Local masks have no cut, and
+  // restoring that state lets them track subsequent front-view changes.
+  type Cut = Pick<SingleSetup,"labels"|"source"|"kind"> | undefined;
+  type History = { past: Cut[]; future: Cut[] };
+  let histories = $state.raw<History[]>([]);
   let facing = $state(0), revision = $state(0), ai = $state(false), refining = $state(false);
+  const history = $derived(histories[facing] ?? {past:[],future:[]});
+  const newerEdits = $derived(directions.filter((_,i)=>histories[i]?.past.length));
   const pending = $derived(busy || refining);
   const views = $derived(front && draft ? reviewViews(prepared, draft) : []);
   const changed = $derived(draft && (draft.kind || draft.angles?.some(Boolean)));
@@ -68,6 +78,7 @@
       slots = next;
       raw = loaded;
       saved = recipe ? $state.snapshot(recipe) : undefined;
+      notes = saved?.notes ?? "";
       ai = false;
       undo = undefined;
       let suggested = defaultPrep.size;
@@ -81,6 +92,7 @@
     finally { busy = false; }
   }
   function refresh() {
+    histories = [];
     error = "";
     try {
       prepared = raw.map((sprite,i)=> sprite && prepare(sprite, i ? {...settings,grid:0} : settings));
@@ -90,6 +102,7 @@
       mode = "Mask";
       revision++;
       draft = startDraft(prepared, $state.snapshot(settings), saved);
+      initialDraft = draft;
       front = image;
     } catch(e) {
       error = errorMessage(e);
@@ -99,6 +112,7 @@
   }
   function update(next: SingleSetup, first = true) {
     if (first) undo = draft;
+    histories = [];
     draft = next;
     revision++;
   }
@@ -113,9 +127,60 @@
       update({ ...draft, kind:undefined, labels:local.labels });
     }
   }
+  function currentCut(saved: SingleSetup): Cut {
+    if (facing) return saved.angles?.[facing]?.cut;
+    const {labels,source,kind} = saved;
+    return {labels,source,kind};
+  }
+  function record(next: History) {
+    const copy = histories.slice();
+    copy[facing] = next;
+    histories = copy;
+  }
   function editMask(value: Uint8Array) {
     if (!draft || refining) return;
+    record({past:[...history.past.slice(-31),currentCut(draft)],future:[]});
     draft = replaceCut(draft,facing,views[facing],value,"manual");
+  }
+  function travel(back: boolean) {
+    if (!draft || refining) return;
+    const {past,future} = history;
+    const stack = back ? past : future;
+    if (!stack.length) return;
+    const cut = stack.at(-1), current = currentCut(draft);
+    record(back ? {past:past.slice(0,-1),future:[...future,current]}
+      : {past:[...past,current],future:future.slice(0,-1)});
+    if (!facing) draft = {...draft,...cut};
+    else {
+      const image = draft.angles?.[facing]?.image;
+      draft = changeAngle(draft,facing,image || cut ? {image,cut} : undefined);
+    }
+  }
+  function hasUnsavedChanges() {
+    if (!draft || !initialDraft) return false;
+    if (notes.trim() !== (initialDraft.notes ?? "")) return true;
+    if (draft === initialDraft) return false;
+    if (draft.kind !== initialDraft.kind || draft.labels !== initialDraft.labels) return true;
+    // An undone local edit leaves an empty slot, equivalent to an absent one.
+    for (let i=1; i<directions.length; i++) {
+      const before = initialDraft.angles?.[i], now = draft.angles?.[i];
+      if (before?.image !== now?.image || before?.cut?.kind !== now?.cut?.kind ||
+          before?.cut?.labels !== now?.cut?.labels) return true;
+    }
+    return false;
+  }
+  function requestExit(action:"close"|"change") {
+    if (pending) return;
+    if (hasUnsavedChanges()) discard = action;
+    else leave(action);
+  }
+  function leave(action:"close"|"change") {
+    discard = undefined;
+    if (action === "close") { onClose(); return; }
+    raw = [];
+    front = undefined;
+    draft = undefined;
+    error = "";
   }
   function thumb(canvas:HTMLCanvasElement, view:Raster) {
     const {left, top, w, h} = bounds(view);
@@ -129,17 +194,17 @@
     canvas.style.width = w*scale + "px";
   }
   function apply(quick:boolean) {
-    if (front && draft && !pending && !error) onApply($state.snapshot(slots),name,draft,quick);
+    if (front && draft && !pending && !error) onApply($state.snapshot(slots),name,{...draft,notes:notes.trim() || undefined},quick);
   }
 </script>
 
-<dialog bind:this={dialog} aria-label="One image to eight directions" oncancel={e=>{e.preventDefault();if(!pending)onClose();}}>
-  <header>
+<dialog bind:this={dialog} aria-label="One image to eight directions" oncancel={e=>{e.preventDefault();if(discard)discard=undefined;else requestExit("close");}}>
+  <header inert={!!discard}>
     <div><small>TURNTABLE · TRUE PIXEL</small><h2>One image to eight directions</h2></div>
-    {#if raw.length}<button disabled={pending} onclick={()=>{raw=[]; front=undefined; error=""; draft=undefined}}>Change image</button>{/if}
-    <button class="icon" aria-label="Close" disabled={pending} onclick={onClose}><X size={16}/></button>
+    {#if raw.length}<button disabled={pending} onclick={()=>requestExit("change")}>Change image</button>{/if}
+    <button class="icon" aria-label="Close" disabled={pending} onclick={()=>requestExit("close")}><X size={16}/></button>
   </header>
-  <div class="content">
+  <div class="content" inert={!!discard}>
     {#if !raw.length}
       <section class="start">
         <FileImage size={32}/>
@@ -172,7 +237,10 @@
           </div>
           {#if front && draft}
             {#key revision + "-" + facing}
-              <ClothingEditor bind:mode image={views[facing]} mask={views[facing].fabric!.labels} onChange={editMask}/>
+              <ClothingEditor bind:mode image={views[facing]} mask={views[facing].fabric!.labels} onChange={editMask}
+                undo={history.past.length ? ()=>travel(true) : undefined}
+                redo={history.future.length ? ()=>travel(false) : undefined}
+                reset={kind ? ()=>resetFacing(true) : undefined}/>
             {/key}
           {:else}
             <p>Adjust the pixel settings or try another drawing.</p>
@@ -185,7 +253,7 @@
           </div>
           <div hidden={!ai}>
             {#if front && draft}
-              <AiRefine {workspaceId} {imageProviders} {draft} {prepared} {views} {facing} bind:busy={refining} onResult={update}/>
+              <AiRefine {workspaceId} {imageProviders} {draft} {prepared} {views} {facing} bind:notes bind:busy={refining} onResult={update}/>
             {/if}
           </div>
           <div hidden={ai}>
@@ -212,7 +280,9 @@
           <div class="heading">
             <h3>Select a direction</h3>
             {#if undo}
-              <button disabled={pending} class="small" onclick={()=>{draft=undo;undo=undefined;revision++;}}>Undo last pass</button>
+              <button disabled={pending || !!newerEdits.length} class="small"
+                title={newerEdits.length ? "Undo newer mask edits first on " + newerEdits.join(", ") : "Restore the previous drawings and masks"}
+                onclick={()=>{draft=undo;undo=undefined;histories=[];revision++;}}>Undo last pass</button>
             {/if}
           </div>
           <div class="facing">
@@ -230,11 +300,17 @@
   </div>
   {#if error}<div class="error" role="alert">{error}</div>{/if}
   <footer>
+    {#if discard}
+    <span role="alert">Discard the unsaved changes to this character?</span>
+    <button onclick={()=>leave(discard!)}>Discard changes</button>
+    <button class="primary" onclick={()=>discard=undefined}>Keep editing</button>
+    {:else}
     <span>{busy ? "Opening artwork…" : refining ? "Working on your character…" : front ? name : "Your original file stays unchanged."}</span>
-    <button disabled={pending} onclick={onClose}>Cancel</button>
+    <button disabled={pending} onclick={()=>requestExit("close")}>Cancel</button>
     {#if raw.length}
       <button disabled={!front||pending} onclick={()=>apply(false)}>{editing?"Apply changes":"Preview walk"}<ArrowRight size={14}/></button>
       <button disabled={!front||pending} class="primary" onclick={()=>apply(true)}><Footprints size={15}/> Save 8 walks</button>
+    {/if}
     {/if}
   </footer>
 </dialog>

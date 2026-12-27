@@ -10,9 +10,9 @@
   import type { AiStep } from "$lib/turntable/ai-guide";
   import type { SingleSetup } from "$lib/turntable/single";
 
-  let { workspaceId, imageProviders, draft, prepared, views, facing, busy = $bindable(), onResult }: {
+  let { workspaceId, imageProviders, draft, prepared, views, facing, notes = $bindable(), busy = $bindable(), onResult }: {
     workspaceId:string; imageProviders:ProviderStatus[]; draft:SingleSetup; prepared:Sources;
-    views:Raster[]; facing:number; busy:boolean; onResult:(value:SingleSetup, first:boolean)=>void;
+    views:Raster[]; facing:number; notes:string; busy:boolean; onResult:(value:SingleSetup, first:boolean)=>void;
   } = $props();
   const providers = $derived(imageProviders.filter(p => p.providerType === "openai-compatible" &&
     p.configurable && p.hasApiKey && p.status === "ready" && !["gemini-image", "midjourney-gateway"].includes(p.id)));
@@ -20,7 +20,6 @@
   const provider = $derived(providers.find(p=>p.id===selected));
   let mode = $state<AiStep | "both">(untrack(()=>provider ? "both" : "views"));
   let only = $state(false);
-  let notes = $state(untrack(()=>draft.notes ?? ""));
   let feedback = $state(""), failure = $state(""), progress = $state(""), path = $state("");
   let warnings = $state<string[]>([]);
   let picker = $state<HTMLInputElement>();
@@ -72,15 +71,18 @@
         const {next,count,issues} = applySheet(step,sheet,images,current,locked);
         warnings.push(...issues.flatMap((msg,i)=>msg ? [directions[i]+" · "+msg] : []));
         if (!count) throw new Error("No usable " + stepName[step] + " returned. Previous work kept.");
-        current = step==="views" ? {...next, notes:notes.trim()} : next;
+        current = next;
         images = reviewViews(prepared, current);
         last = current;
         onResult(current,first);
         first = false;
         const noun = count === 1 ? (step==="views" ? "view" : "clothing mask") : stepName[step];
         feedback += (feedback ? " · " : "Applied ") + count + " " + noun;
-        if (step === "views" && file) mode = "masks";
+        // Once the first edit is accepted, a failed or interrupted mask
+        // request must not default to paying for and replacing those views.
+        if (step === "views" && (file || plan.length === 2)) mode = "masks";
       }
+      if (plan.length === 2) mode = "both";
     } catch(e) {
       if (run === id) failure = errorMessage(e);
     } finally {

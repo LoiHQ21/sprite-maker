@@ -1,13 +1,16 @@
 <script lang="ts">
   import { Eraser, PaintBucket, Pencil, Redo2, RotateCcw, Undo2 } from "lucide-svelte";
-  import { fillGarment, garments, segmentClothes, undress } from "$lib/turntable/clothes";
+  import { fillGarment, garments, undress } from "$lib/turntable/clothes";
   import { bounds, type Raster } from "$lib/turntable/volume";
 
-  let { image, mask, onChange, mode = $bindable("Mask") }: {
+  let { image, mask, onChange, undo, redo, reset, mode = $bindable("Mask") }: {
     image: Raster;
     mode?: "Mask" | "Original" | "Suit";
     mask: Uint8Array;
     onChange: (next: Uint8Array) => void;
+    undo?: () => void;
+    redo?: () => void;
+    reset?: () => void;
   } = $props();
 
   const colors = ["#adb9ca", "#ffbf57", "#49dab7", "#a597ff", "#fa789b"];
@@ -26,13 +29,9 @@
     const fit = Math.min(availableWidth/(box.w+4), availableHeight/(box.h+4));
     return Math.floor(fit*density)/density || fit;
   });
-  let past = $state.raw<Uint8Array[]>([]);
-  let future = $state.raw<Uint8Array[]>([]);
   let cursor = $state<{ x: number; y: number }>();
   let stroke: { pointer: number; label: number; pixels: Uint8Array; x: number; y: number } | undefined;
 
-  // The parent keys this editor by direction and revision. Brush edits
-  // can rebuild the raster object without resetting this direction's undo stack.
   function paint(pixels: Uint8Array) {
     const ctx = canvas?.getContext("2d");
     if (!ctx || !canvas) return;
@@ -58,22 +57,6 @@
 
   function commit(next: Uint8Array) {
     if (!next.some((value, i) => value !== mask[i])) return;
-    past = [...past.slice(-31), mask.slice()];
-    future = [];
-    onChange(next);
-  }
-
-  function travel(back: boolean) {
-    const source = back ? past : future;
-    const next = source.at(-1);
-    if (!next || stroke) return;
-    if (back) {
-      future = [...future, mask.slice()];
-      past = past.slice(0,-1);
-    } else {
-      past = [...past, mask.slice()];
-      future = future.slice(0,-1);
-    }
     onChange(next);
   }
 
@@ -141,9 +124,9 @@
       <button aria-pressed={mode === name} onclick={() => mode = name}>{name}</button>
     {/each}
     <span class="space"></span>
-    <button class="icon" title="Undo mask edit" onclick={() => travel(true)} disabled={!past.length}><Undo2 size={14}/></button>
-    <button class="icon" title="Redo mask edit" onclick={() => travel(false)} disabled={!future.length}><Redo2 size={14}/></button>
-    <button class="icon" title="Reset to automatic mask" onclick={() => commit(segmentClothes(image))}><RotateCcw size={14}/></button>
+    <button class="icon" title="Undo mask edit" onclick={undo} disabled={!undo}><Undo2 size={14}/></button>
+    <button class="icon" title="Redo mask edit" onclick={redo} disabled={!redo}><Redo2 size={14}/></button>
+    <button class="icon" title="Reset to automatic mask" onclick={reset} disabled={!reset}><RotateCcw size={14}/></button>
   </div>
   <div class="preview" bind:clientWidth={availableWidth} bind:clientHeight={availableHeight}>
     <div class="sheet" style:left={`calc(50% - ${(box.left + box.w/2)*zoom}px)`}
@@ -178,7 +161,7 @@
 </div>
 
 <style>
-  .clothes { display:grid; grid-template-rows:auto minmax(118px,1fr) auto auto auto; gap:7px; min-width:0; width:100%; height:100%; max-height:430px; min-height:300px; background:var(--surface); color:var(--text); font-size:11px; }
+  .clothes { display:grid; grid-template-rows:auto minmax(118px,1fr) auto auto auto; gap:7px; min-width:0; width:100%; height:clamp(300px,48vh,430px); background:var(--surface); color:var(--text); font-size:11px; }
   .views,.tools,.targets,button { display:flex; gap:4px; align-items:center; }
   .space { flex:1; }
   button { min-width:0; border:1px solid transparent; background:transparent; border-radius:6px; height:27px; justify-content:center; padding:0 6px; cursor:pointer; color:var(--muted); font:inherit; }

@@ -38,25 +38,25 @@ pub(super) fn lower_body_view(
         return LowerBodyView::Empty;
     }
     let width = (max_x - min_x + 1) as usize;
-    let mut occupied = vec![false; width];
-    let mut occupied_columns = 0_usize;
+    // A hanging hand or the top row of connected trousers can touch
+    // this band for a few rows. Require vertical support before treating
+    // a column as a leg or as a bridge between the two legs.
+    let mut support = vec![0_u32; width];
     for y in band_start..=max_y {
         for x in min_x..=max_x {
             if image.get_pixel(x, y)[3] > 8 {
-                let index = (x - min_x) as usize;
-                if !occupied[index] {
-                    occupied[index] = true;
-                    occupied_columns += 1;
-                }
+                support[(x - min_x) as usize] += 1;
             }
         }
     }
-    if occupied_columns == 0 {
+    if support.iter().all(|&rows| rows == 0) {
         return LowerBodyView::Empty;
     }
+    let min_rows = (max_y - band_start + 1).div_ceil(4);
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut start: Option<usize> = None;
-    for (index, is_occupied) in occupied.iter().copied().enumerate().take(width) {
+    for (index, rows) in support.into_iter().enumerate() {
+        let is_occupied = rows >= min_rows;
         if is_occupied && start.is_none() {
             start = Some(index);
         }

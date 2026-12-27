@@ -127,6 +127,56 @@ export function synthesize(front: Raster): {
     return d > 12 && d < 105 && [0, 1, 2].every(k => Math.abs(data[base * 4 + k] - data[p * 4 + k] - d) < 46);
   })?.p ?? base;
 
+  // The crown may belong to a hat. Look at the temples independently,
+  // excluding outline shades, the center of the face and the ears.
+  const close = (p: number, q: number, limit: number) =>
+    [0,1,2].every(k => Math.abs(data[p*4+k] - data[q*4+k]) <= limit);
+  const ink = identity.find(p => p >= 0 && rgb(p) === edge)!;
+  const rimPixel = (p: number) => outlined && close(p, ink, 20);
+  function material(y0: number, y1: number, near: number, far: number) {
+    const samples = new Map<number, { p: number; count: number }>();
+    let total = 0;
+    for (let y = y0; y <= y1; y++) for (let x = rows[y].l; x <= rows[y].r; x++) {
+      const d = Math.abs(x - cx), p = at(y,x);
+      if (d < near || d > far || !visible(p) || rimPixel(p)) continue;
+      const key = rgb(p);
+      const prev = samples.get(key);
+      if (prev) prev.count++;
+      else samples.set(key, {p, count:1});
+      total++;
+    }
+    const ranked = [...samples.values()].sort((a,b) => b.count - a.count);
+    const best = ranked[0];
+    if (!best || best.count < Math.max(5, total * .24)) return;
+    const shadow = ranked.find(({p,count}) => count >= best.count*.12 &&
+      close(best.p,p,42) && light(p) < light(best.p)-8);
+    return { main: best.p, shade: shadow?.p ?? best.p };
+  }
+  let brim = crown;
+  const temple = headH >= 14 ? material(crown + Math.floor(headH*.42),
+    crown + Math.floor(headH*.72), cranium*.31, cranium*.46) : undefined;
+  if (temple !== undefined && base !== undefined && !close(temple.main,base,48)) {
+    for (let y = crown; y < crown + headH*.48; y++) {
+      let count = 0;
+      for (let x = rows[y].l; x <= rows[y].r; x++) {
+        const p = at(y,x);
+        if (visible(p) && close(p,base,28)) count++;
+      }
+      if (count > span(y)*.28) brim = y+1;
+    }
+  }
+  const hairUnderHat = brim > crown + headH*.22 ? temple : undefined;
+  // A one-column flank sample can alternate between sleeve outlines,
+  // buttons and straps. Pick established jacket fabric for the hidden back.
+  const bodyH = waist - neck;
+  const cloth = seam >= 6 && bodyH >= 12 && rim.size > 1
+    ? material(neck + Math.round(bodyH*.2), waist - Math.round(bodyH*.22), seam*.32, seam*.8)
+    : undefined;
+  // Use jacket outline samples here, so the garment follows the body even
+  // when it shares its darkest ink with the helmet or hair.
+  const jacketEdge = cloth && identity.subarray((neck+1)*w, (waist+1)*w)
+    .find(p => p >= 0 && Math.abs(p%w-cx) <= seam && isEdge(p));
+
   // Sample a horizontal interval. If the source has a small transparent gap,
   // find a pixel on this very part instead of pulling in an adjacent limb.
   function pick(y: number, row: Span, t: number) {
@@ -213,6 +263,12 @@ export function synthesize(front: Raster): {
         paint(head, center, breadth + nose, (u, boundary) => {
           const x = (turn === -1 ? 1 - u : u) * (1 + nose / breadth);
           if (boundary && isEdge(at(y, row.l))) return at(y, row.l);
+          if (hairUnderHat !== undefined) {
+            if (boundary && outlined) return at(y,row.l);
+            if (y < brim && (back || side)) return base!;
+            if (y < brim) return pick(y, skull, u);
+            if (y === brim && outlined) return ink;
+          }
           if (!facial || base == null) return pick(y, skull, back ? 1 - u : u);
           // Only the visible portion of the face wraps toward the leading
           // edge. A profile exposes one eye, a rear quarter exposes neither.
@@ -226,6 +282,7 @@ export function synthesize(front: Raster): {
           }
           const dim = .12 + .2 * Math.max(0, v - .45) + (back ? .12 : 0);
           const fringe = .84 + (ear > 2 ? .012 : .06) * Math.cos(2 * Math.PI * 3 * u);
+          if (hairUnderHat) return u > 1 - dim || v > fringe ? hairUnderHat.shade : hairUnderHat.main;
           if (u > 1 - dim || v > fringe || (v > .76 && u < .08)) return shade ?? base;
           return base;
         });
@@ -281,6 +338,10 @@ export function synthesize(front: Raster): {
           if (boundary && isEdge(at(y, row.l))) return at(y, row.l);
           // Fill the back with fabric from the tunic flanks, excluding
           // the central region where fasteners and emblems tend to sit.
+          if (cloth !== undefined && (back || side) && position > .14 && position < .86) {
+            if (boundary && jacketEdge !== undefined) return jacketEdge;
+            return x < .13 || x > .79 || position > .78 ? cloth.shade : cloth.main;
+          }
           if (back) return pick(y, body, u < .5 ? .895 - u * .15 : .105 + (1 - u) * .15);
           const t = side ? .11 + x * .095 : Math.max(.1, (x - .21) * 1.03);
           return pick(y, body, turn === 1 ? t : 1 - t);

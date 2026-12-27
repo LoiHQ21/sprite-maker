@@ -26,7 +26,11 @@ function silhouette({ width, height, data }: Raster, remove: boolean) {
     opaque.map(p => data[p * 4 + c]).sort((a, b) => a - b)[opaque.length >> 1]);
   const difference = (p: number) => Math.max(Math.abs(data[p*4] - r), Math.abs(data[p*4+1] - g), Math.abs(data[p*4+2] - b));
   const exact = opaque.filter(p => difference(p) === 0).length >= .85 * border.length;
-  const tolerance = exact ? 0 : 12;
+  // A clean perimeter on a large generated image can hide a nearly white
+  // matte around the character. Preserve exact shades on native sprite sizes.
+  let tolerance = exact && Math.max(width, height) <= 128 ? 0 : 12;
+  // Keep the strict flood for low-contrast art that would disappear entirely.
+  if (exact && tolerance && !mask.some((ink,p) => ink && difference(p) > tolerance)) tolerance = 0;
   if (!exact && opaque.filter(p => difference(p) <= tolerance).length < border.length * .85) return mask;
   // Each matching pixel is enqueued once.
   const queue = new Uint32Array(count);
@@ -57,6 +61,43 @@ function bounds(image: Raster, mask: Uint8Array): Bounds | undefined {
   }
   if (left > right) return;
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+// A resampler can spread one original color boundary across several adjacent
+// scan lines. Counting those lines independently can halve the inferred pitch.
+// Group strong runs into weighted centers before looking for this wider grid.
+function softenedPitch(lines: Uint32Array) {
+  const span = lines.length;
+  if (span < 24) return 0;
+  const threshold = Math.max(1, Math.max(...lines) * .02);
+  const peaks: { center: number; weight: number }[] = [];
+  let soft = 0;
+  for (let i = 1; i < span;) {
+    if (lines[i] < threshold) { ++i; continue; }
+    let mass = 0, sum = 0;
+    const start = i;
+    while (i < span && lines[i] >= threshold) {
+      mass += lines[i];
+      sum += lines[i] * i;
+      ++i;
+    }
+    if (i - start > 1) ++soft;
+    peaks.push({ center: sum / mass, weight: mass });
+  }
+  if (peaks.length < 5 || soft < peaks.length * .5) return 0;
+  const total = peaks.reduce((sum, p) => sum + p.weight, 0);
+  for (let cells = Math.ceil(peaks.length * .8); cells <= span / 5; cells++) {
+    const step = span / cells;
+    let matches = 0, weight = 0;
+    for (const { center, weight: w } of peaks) {
+      if (Math.abs(center - Math.round(center / step) * step) <= Math.min(3, step * .21)) {
+        ++matches;
+        weight += w;
+      }
+    }
+    if (matches >= peaks.length * .8 && weight >= total * .9) return step;
+  }
+  return 0;
 }
 
 // Find the coarsest regular lattice that explains the edges. A nearest-neighbor
@@ -104,6 +145,7 @@ function pitch(lines: Uint32Array) {
 function measure(image: Raster, mask: Uint8Array, box: Bounds) {
   const { width, data } = image;
   const columns = new Uint32Array(box.width), rows = new Uint32Array(box.height);
+  let transitions = 0, reversals = 0;
   function edge(a: number, b: number) {
     if (mask[a] !== mask[b]) return true;
     if (!mask[a]) return false;
@@ -112,10 +154,20 @@ function measure(image: Raster, mask: Uint8Array, box: Bounds) {
   }
   for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) {
     const p = (y + box.top) * width + x + box.left;
-    if (x && edge(p, p - 1)) columns[x]++;
-    if (y && edge(p, p - width)) rows[y]++;
+    if (x && edge(p, p - 1)) {
+      columns[x]++;
+      transitions++;
+      if (x > 1 && !edge(p, p - 2)) reversals++;
+    }
+    if (y && edge(p, p - width)) {
+      rows[y]++;
+      transitions++;
+      if (y > 1 && !edge(p, p - 2 * width)) reversals++;
+    }
   }
-  const x = pitch(columns), y = pitch(rows);
+  // Frequent A-B-A runs are true one-pixel lines, not blurred transitions.
+  if (reversals > transitions * .3) return { x: 1, y: 1 };
+  const x = softenedPitch(columns) || pitch(columns), y = softenedPitch(rows) || pitch(rows);
   // One axis can have long unbroken bands or no transitions at all.
   const step = x && y ? Math.min(x, y) : x || y || 1;
   return { x: x && x < step * 1.2 ? x : step, y: y && y < step * 1.2 ? y : step };
@@ -137,6 +189,11 @@ export function detectGrid(image: Raster): number {
 function resample(image: Raster, mask: Uint8Array, box: Bounds, output: Raster, w: number, h: number, native: boolean) {
   const { width, data } = image;
   const ox = Math.floor((output.width - w) / 2), oy = Math.floor((output.height - h) / 2);
+  // A soft source transition can include the exact average of its neighboring
+  // swatches. Prefer a broad flat color to that thin blended edge. Quantize
+  // only while counting votes, and write actual artwork RGB in the final pass.
+  const counts = new Uint32Array(512);
+  const bucket = (p: number) => (data[p*4] >> 5) * 64 + (data[p*4+1] >> 5) * 8 + (data[p*4+2] >> 5);
   let filled = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const dest = ((oy + y) * output.width + ox + x) * 4;
@@ -153,10 +210,13 @@ function resample(image: Raster, mask: Uint8Array, box: Bounds, output: Raster, 
     }
     const x0 = box.left + Math.round(x * box.width / w), x1 = box.left + Math.round((x+1) * box.width / w);
     const y0 = box.top + Math.round(y * box.height / h), y1 = box.top + Math.round((y+1) * box.height / h);
-    let count = 0, r = 0, g = 0, b = 0;
+    let count = 0, r = 0, g = 0, b = 0, most = 0;
+    const vote = (x1 - x0) * (y1 - y0) >= 9;
+    if (vote) counts.fill(0);
     for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
       const p = j * width + i;
       if (!mask[p]) continue;
+      if (vote) most = Math.max(most, ++counts[bucket(p)]);
       r += data[p*4]; g += data[p*4+1]; b += data[p*4+2]; count++;
     }
     if (count * 2 < (x1 - x0) * (y1 - y0)) continue;
@@ -165,6 +225,7 @@ function resample(image: Raster, mask: Uint8Array, box: Bounds, output: Raster, 
     for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
       const p = j * width + i;
       if (!mask[p]) continue;
+      if (vote && counts[bucket(p)] < most) continue;
       const cost = (data[p*4] - r) ** 2 + (data[p*4+1] - g) ** 2 + (data[p*4+2] - b) ** 2;
       if (cost < closest) { closest = cost; source = p * 4; }
     }

@@ -6,7 +6,7 @@ use chrono::Utc;
 use image::{imageops::FilterType, RgbaImage};
 use rusqlite::{params, OptionalExtension};
 
-pub(super) const ANALYZER_VERSION: &str = "native-v1";
+pub(super) const ANALYZER_VERSION: &str = "native-v2";
 
 #[derive(Clone)]
 pub(crate) struct FrameMetrics {

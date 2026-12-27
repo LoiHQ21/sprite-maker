@@ -10,8 +10,8 @@ export function maskPrompt(): string {
 Keep the identical 4-column, 2-row grid of eight views. Each cell is 256 × 512. Trace the exact original pixels of each figure in place. Preserve each silhouette, pose, facing, size, alignment, gaps and blank margins. Never move, rescale, mirror, redraw, add or delete a figure.
 Replace every visible pixel, including highlights, shadows and outlines, with exactly ONE solid color for its visible part:
 • Cyan ${body} — body, face, ears, exposed skin, hands, hair, beard, tail, or permanent mechanical parts.
-• Yellow ${hat} — removable headwear such as hat, hood, helmet or crown. Keep ordinary hair cyan.
-• Red ${top} — shirt, tunic, jacket, sleeves, gloves, chest armor, cloak, shoulder gear or backpack.
+• Yellow ${hat} — removable headwear such as hat, hood, helmet or crown. Keep ordinary hair cyan and include any badge on the hat in yellow.
+• Red ${top} — shirt, tunic, jacket, sleeves, gloves, chest armor, cloak, shoulder gear or backpack. Buttons, straps and buckles belong to their garment.
 • Green ${pants} — pants, shorts, skirt, belt or lower-body armor.
 • Blue ${shoes} — footwear, shoes or boots. Keep bare feet cyan.
 Use the same class for the same garment from all eight directions, including its back. Use only visible classes. A hidden or missing item gets no pixels. Do not invent anatomy or clothing.
@@ -240,7 +240,28 @@ function garmentInks(peers: Registered[]) {
   return new Set([...count].filter(([,n]) => n >= 4 && n > peers.length/2).map(([ink]) => ink));
 }
 
-function refine(candidate: Registered, peers: Registered[], local: Uint8Array) {
+// If the model paints a button cyan in every view, same-height voting alone
+// reinforces the wrong class. Gather evidence across heights too, but only
+// for inks almost exclusively used on clothes. A local label and an adjacent
+// model garment must both support filling an apparent hole.
+function trimInks(cells: Registered[]) {
+  const tally = new Map<number,{ views:number; body:number; total:number }>();
+  for (const { swatches, inks } of cells) {
+    for (const [ink, bits] of inks) {
+      if (!tally.has(ink)) tally.set(ink,{views:0,body:0,total:0});
+      if (bits & ~1) tally.get(ink)!.views++;
+    }
+    for (const [key,votes] of swatches) {
+      const sample = tally.get(Math.floor(key/96))!;
+      sample.body += votes[0];
+      sample.total += votes.reduce((sum,n) => sum+n,0);
+    }
+  }
+  return new Set([...tally].filter(([,v]) =>
+    v.views >= 4 && v.total >= 24 && v.body <= .05*v.total).map(([ink])=>ink));
+}
+
+function refine(candidate: Registered, peers: Registered[], local: Uint8Array, trim: Set<number>) {
   const { view, box, labels, support } = candidate;
   const { data, width, height } = view;
   const result = new Uint8Array(labels.length);
@@ -272,7 +293,19 @@ function refine(candidate: Registered, peers: Registered[], local: Uint8Array) {
     }
     if (shared >= 0) votes[shared] += shared === local[p] ? 2.25 : 1.12;
     result[p] = votes.indexOf(Math.max(...votes));
-    if (!result[p] && clothing.has(Math.floor(key/96))) result[p] = local[p];
+    const ink = Math.floor(key/96);
+    if (!result[p] && clothing.has(ink)) result[p] = local[p];
+    if (!result[p] && trim.has(ink)) {
+      const nearby = [0,0,0,0,0];
+      for (let j=Math.max(0,y-2);j<=Math.min(height-1,y+2);j++) {
+        for (let i=Math.max(0,x-2);i<=Math.min(width-1,x+2);i++) {
+          const q = j*width+i;
+          if (q !== p && labels[q]) nearby[labels[q]-1]++;
+        }
+      }
+      const k = nearby.indexOf(Math.max(...nearby));
+      if (k && nearby[k] >= 4 && (k === local[p] || nearby[k] >= 3*nearby[0])) result[p] = k;
+    }
   }
   return result;
 }
@@ -297,9 +330,10 @@ export function recoverMasks(sheet: Raster, views: Raster[], local: Uint8Array[]
     differs(cell,candidates) ? "These colors conflict with the other views." : "");
   const accepted = issues.map(issue => !issue);
   const usable = cells.filter((cell,i): cell is Registered => accepted[i] && typeof cell !== "string");
+  const trim = trimInks(usable);
   const masks = cells.map((cell,i) => {
     if (typeof cell !== "string" && accepted[i])
-      return refine(cell,usable.filter(peer => peer !== cell),local[i]);
+      return refine(cell,usable.filter(peer => peer !== cell),local[i],trim);
     return local[i].map((label,p) => views[i].data[p*4+3] && label < 5 ? label : 0);
   });
   return { masks, issues, accepted };

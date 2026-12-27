@@ -128,13 +128,15 @@
     </div>
     <p>{model.size * columns} × {model.size * clips.length} px sheet · {part ? parts[part] : pass === "Color" ? (layer ? garments[layer] : outfit) : pass} · {clips.length === 8 ? "S, SE, E, NE, N, NW, W, SW" : "Left to right"}</p>
     {#if !part && pass==="Color" && outfit==="Gear" && !layer && noGear}<p class="error">Add a visible item in Gear to render equipment.</p>{/if}
-    <p>Save editable drafts to Animate or write a transparent PNG and JSON to the project’s exports folder.</p>
   </fieldset>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if saved && !busy}<button class="saved" onclick={()=>revealItemInDir(saved).catch(e=>error=errorMessage(e))}><FolderOpen size={14}/> {exportedCount > 1 ? "Show " + exportedCount + " exported sheets" : "Show exported sheet"}</button>{/if}
+  <div class="result" aria-live="polite">
+  {#if error}<p class="error" role="alert">{error}</p>
+  {:else if busy}<span><LoaderCircle size={14}/> Rendering {percent}%</span>
+  {:else if saved}<button class="saved" onclick={()=>revealItemInDir(saved).catch(e=>error=errorMessage(e))}><FolderOpen size={14}/> {exportedCount > 1 ? "Show " + exportedCount + " exported sheets" : "Show exported sheet"}</button>
+  {:else}<p>Save editable drafts to Animate or write a transparent PNG and JSON to the project’s exports folder.</p>{/if}
+  </div>
   <footer>
-    {#if busy}<span><LoaderCircle size={14}/> Rendering {percent}%</span>{/if}
-    {#if available && !part && pass === "Color" && !busy}
+    {#if available && !part && pass === "Color"}
       <button disabled={!canSave} title="One matching sheet per garment, plus body and visible attachments" onclick={()=>save(true,true)}>Export layers</button>
     {/if}
     <button disabled={!canSave} onclick={()=>save(true)}><FileImage size={14}/> Export sheet</button>
@@ -146,7 +148,7 @@
   dialog { padding:18px; width:min(510px,92vw); color:var(--text); background:var(--surface); border:1px solid var(--border-strong); border-radius:12px; font-size:12px; }
   dialog::backdrop { background:#000a; }
   fieldset { padding:0; margin:0; min-width:0; border:0; }
-  header,footer,.options,.bar,.strip,button,label,footer span { display:flex; gap:8px; align-items:center; }
+  header,footer,.options,.bar,.strip,button,label, .result span { display:flex; gap:8px; align-items:center; }
   header { font-size:15px; justify-content:space-between; margin-bottom:18px; }
   header button { padding:5px; background:none; border:none; }
   button,select,input { font:inherit; padding:8px 11px; color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:6px; }
@@ -168,5 +170,7 @@
   .error { color:#e97c72; }
   .saved { color:var(--accent); }
   footer { justify-content:flex-end; margin-top:16px; }
-  footer span { margin-right:auto; font-size:11px; }
+  .result { min-height:36px; display:flex; align-items:center; }
+  .result p { margin:0; }
+  .result span { color:var(--muted); }
 </style>

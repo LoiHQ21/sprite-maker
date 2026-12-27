@@ -311,6 +311,22 @@ fn lower_limb_blobs_separate_two_legs_and_measure_shading() {
 }
 
 #[test]
+fn hands_and_trouser_seams_do_not_fuse_a_walking_pair_of_legs() {
+    let mut frame = walker_frame(FAR_LEG, NEAR_LEG, false);
+    frame.metrics.bounds = Some((4, 2, 14, 22));
+    // The top row of the leg band crosses a trouser seam. A hand hangs
+    // to one side. Both shins are visibly separate below this row.
+    frame.image.put_pixel(8, 15, NEAR_LEG);
+    frame.image.put_pixel(13, 15, NEAR_LEG);
+    frame.image.put_pixel(14, 15, NEAR_LEG);
+    let LowerBodyView::TwoBlobs(blobs) = lower_body_view(&frame.image, frame.metrics.bounds) else {
+        panic!("expected two separate legs");
+    };
+    assert_eq!((blobs[0].min_x, blobs[0].max_x), (5, 7));
+    assert_eq!((blobs[1].min_x, blobs[1].max_x), (9, 11));
+}
+
+#[test]
 fn passing_pose_legs_merge_into_one_blob_and_are_skipped() {
     let frame = walker_frame(FAR_LEG, NEAR_LEG, true);
     assert_eq!(

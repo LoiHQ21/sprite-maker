@@ -190,3 +190,22 @@ describe("AI clothing mask recovery", () => {
     expect(() => recoverMasks(blank,views,local)).toThrow("matching");
   });
 });
+
+test("repeated button holes stay on the jacket even when the model paints them as body in every direction", () => {
+  const views = Array.from({length:8},ranger);
+  const truth = views.map(rangerLabels);
+  for (const v of views) {
+    for (let p=0; p<v.width*v.height; p++) {
+      if (v.data[p*4+3] && (truth[0][p]===1 || p===16*v.width+10))
+        v.data.set([255,197,39],p*4);
+    }
+  }
+  const model = sheet(views,truth,(_,id,x,y) => paints[x===10 && y===16 ? 0 : id]);
+  const { masks, accepted } = recoverMasks(model,views,truth);
+  expect(accepted.every(Boolean)).toBeTrue();
+  for (const [i,v] of views.entries()) {
+    expect(masks[i][16*v.width+10]).toBe(2);
+    expect(masks[i][13*v.width+10]).toBe(0);
+    expect(masks[i][4*v.width+10]).toBe(1);
+  }
+});

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { detectGrid, prepareSprite } from "../src/lib/turntable/pixel-grid";
 import { mannequin, standardBody } from "../src/lib/turntable/mannequin";
 import type { Raster } from "../src/lib/turntable/volume";
+import { ranger } from "./fixtures/ranger";
 
 function image(width: number, height: number, paint: (x: number, y: number) => number[]): Raster {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -55,6 +56,53 @@ describe("single-view pixel grid", () => {
       read(robot, Math.floor((x+.5)/scale), Math.floor((y+.5)/scale)));
     expect(detectGrid(up)).toBeCloseTo(scale, 2);
     expect(prepareSprite(up,128).data).toEqual(out.data);
+  });
+
+  test("a softened boundary on an enlarged sprite still occupies a single grid line", () => {
+    const sprite = ranger();
+    for (const scale of [6, 8, 16]) {
+      const sample = (x: number, y: number) =>
+        read(sprite, Math.floor(Math.max(0, x) / scale), Math.floor(Math.max(0, y) / scale));
+      const softened = image(sprite.width * scale, sprite.height * scale, (x,y) => {
+        const left = sample(x - 1, y), above = sample(x, y - 1);
+        return sample(x,y).map((v,i) => .5 * v + .25 * (left[i] + above[i]));
+      });
+      expect(detectGrid(softened)).toBe(scale);
+      expect(prepareSprite(softened,128).data).toEqual(prepareSprite(sprite,128).data);
+    }
+  });
+
+  test("does not erase one-pixel lines on a regular native grid", () => {
+    const striped = image(64,64,(x,y) => x % 8 === 0 || y % 8 === 0 ? white : red);
+    expect(detectGrid(striped)).toBe(1);
+    const out = prepareSprite(striped,128);
+    expect(read(out,40,41)).toEqual(white);
+    expect(read(out,41,41)).toEqual(red);
+  });
+
+  test("clears a tinted matte inside a perfectly white perimeter but keeps enclosed whites", () => {
+    const sprite = ranger(), scale = 8;
+    const source = image(sprite.width * scale, sprite.height * scale, (x,y) => {
+      const pixel = read(sprite, Math.floor(x/scale), Math.floor(y/scale));
+      if (pixel[3]) return pixel;
+      return x < scale || y < scale || x >= (sprite.width-1)*scale || y >= (sprite.height-1)*scale
+        ? white : [255,251,255,255];
+    });
+    expect(prepareSprite(source,128).data).toEqual(prepareSprite(sprite,128).data);
+  });
+
+  test("chooses the dominant source swatch over a thin antialiased transition when shrinking", () => {
+    const dark = [12,12,12,255], transition = [118,118,118,255];
+    const source = image(10,10,x=>x<5 ? dark : x===5 ? transition : white);
+    expect(read(prepareSprite(source,1,{grid:1,removeBackground:false}),0,0)).toEqual(dark);
+  });
+
+  test("retains a low-contrast drawing that falls entirely inside the matte tolerance", () => {
+    const light = [255,248,255,255];
+    const source = image(160,160,(x,y) => x >= 44 && y >= 44 && x < 116 && y < 116 ? light : white);
+    const recovered = prepareSprite(source,128);
+    expect(read(recovered,27,28)).toEqual(clear);
+    expect(read(recovered,28,28)).toEqual(light);
   });
 
   test("permits explicit grid overrides when a drawing has no interior edges", () => {
